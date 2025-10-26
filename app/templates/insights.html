@@ -1,0 +1,161 @@
+{% extends "base.html" %}
+{% block content %}
+<h2 class="fw-bold mb-4">Akıllı Finansal Öngörüler</h2>
+<div class="row g-4 mb-4">
+  <div class="col-lg-4">
+    <div class="card h-100">
+      <div class="card-body">
+        <h5 class="card-title">30 Günlük Tahmin</h5>
+        <p class="mb-2"><strong>Gelir:</strong> {{ forecast.forecast_income | round(2) }} {{ base_currency }}</p>
+        <p class="mb-2"><strong>Gider:</strong> {{ forecast.forecast_expense | round(2) }} {{ base_currency }}</p>
+        <p class="mb-0"><strong>Beklenen Net:</strong> {{ forecast.forecast_balance | round(2) }} {{ base_currency }}</p>
+      </div>
+    </div>
+  </div>
+  <div class="col-lg-4">
+    <div class="card h-100">
+      <div class="card-body">
+        <h5 class="card-title">Günlük Ortalama Akış</h5>
+        <p class="mb-2">Gelir: {{ forecast.daily_income | round(2) }} {{ base_currency }}</p>
+        <p class="mb-0">Gider: {{ forecast.daily_expense | round(2) }} {{ base_currency }}</p>
+      </div>
+    </div>
+  </div>
+  <div class="col-lg-4">
+    <div class="card h-100">
+      <div class="card-body">
+        <h5 class="card-title">Portföy Değeri</h5>
+        <p class="mb-2">Toplam Değer: {{ investment_metrics.total_value | round(2) }} {{ base_currency }}</p>
+        <p class="mb-0">Gerçekleşmemiş Getiri: {{ investment_metrics.unrealized_gain | round(2) }} {{ base_currency }}</p>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="row g-4 mb-4">
+  <div class="col-lg-6">
+    <div class="card h-100">
+      <div class="card-header">Harcamalarda Öne Çıkan Kategoriler</div>
+      <div class="card-body">
+        {% if forecast.top_expense_categories %}
+        <ul class="list-group list-group-flush">
+          {% for cat, total in forecast.top_expense_categories %}
+          <li class="list-group-item d-flex justify-content-between align-items-center">
+            <span>{{ cat }}</span>
+            <span>{{ total | round(2) }} {{ base_currency }}</span>
+          </li>
+          {% endfor %}
+        </ul>
+        {% else %}
+        <p class="text-muted mb-0">Yeterli veri bulunamadı.</p>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+  <div class="col-lg-6">
+    <div class="card h-100">
+      <div class="card-header">Gelirde Öne Çıkan Kaynaklar</div>
+      <div class="card-body">
+        {% if forecast.top_income_sources %}
+        <ul class="list-group list-group-flush">
+          {% for cat, total in forecast.top_income_sources %}
+          <li class="list-group-item d-flex justify-content-between align-items-center">
+            <span>{{ cat }}</span>
+            <span>{{ total | round(2) }} {{ base_currency }}</span>
+          </li>
+          {% endfor %}
+        </ul>
+        {% else %}
+        <p class="text-muted mb-0">Yeterli veri bulunamadı.</p>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="row g-4 mb-4">
+  <div class="col-lg-6">
+    <div class="card h-100">
+      <div class="card-header">Hedef İlerleme Tahminleri</div>
+      <div class="card-body">
+        {% if goal_projection %}
+        <ul class="list-group list-group-flush">
+          {% for item in goal_projection %}
+          <li class="list-group-item">
+            <div class="d-flex justify-content-between">
+              <div>
+                <strong>{{ item.goal.name }}</strong><br>
+                <small>Kalan: {{ item.remaining | round(2) }} {{ base_currency }}</small>
+              </div>
+              <div class="text-end">
+                {% if item.estimated_days is not none %}
+                <span class="badge bg-success">~ {{ item.estimated_days | round(0) }} gün</span>
+                {% else %}
+                <span class="badge bg-secondary">Tahmin için ek tasarruf gerekli</span>
+                {% endif %}
+              </div>
+            </div>
+          </li>
+          {% endfor %}
+        </ul>
+        {% else %}
+        <p class="text-muted mb-0">Tanımlı hedef bulunmuyor.</p>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+  <div class="col-lg-6">
+    <div class="card h-100">
+      <div class="card-header">Yaklaşan Tekrarlayan İşlemler</div>
+      <div class="card-body">
+        {% if recurring %}
+        <ul class="list-group list-group-flush">
+          {% for item in recurring %}
+          <li class="list-group-item d-flex justify-content-between align-items-center">
+            <span>{{ item.category }} ({{ item.type }})</span>
+            <small>{{ item.next_run.strftime('%d.%m.%Y') if item.next_run else '-' }}</small>
+          </li>
+          {% endfor %}
+        </ul>
+        {% else %}
+        <p class="text-muted mb-0">Yaklaşan işlem bulunmuyor.</p>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="card">
+  <div class="card-header">Bütçe Performansı</div>
+  <div class="card-body">
+    {% if budget_usage %}
+    <div class="table-responsive">
+      <table class="table align-middle">
+        <thead class="table-light">
+          <tr>
+            <th>Kategori</th>
+            <th>Dönem</th>
+            <th>Harcanan</th>
+            <th>Limit</th>
+            <th>Durum</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for item in budget_usage %}
+          <tr class="{% if item.over %}table-danger{% elif item.warning %}table-warning{% endif %}">
+            <td>{{ item.model.category }}</td>
+            <td>{{ item.model.period|capitalize }}</td>
+            <td>{{ item.spent | round(2) }} {{ base_currency }}</td>
+            <td>{{ item.converted_limit | round(2) }} {{ base_currency }}</td>
+            <td>%{{ (item.ratio * 100) | round(1) }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+    <p class="text-muted mb-0">Etkin bütçe limiti bulunmuyor.</p>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}
