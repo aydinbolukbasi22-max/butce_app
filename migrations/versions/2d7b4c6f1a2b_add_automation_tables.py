@@ -17,8 +17,12 @@ depends_on = None
 
 
 def upgrade():
-    op.create_table(
-        'goal_rule',
+    bind = op.get_bind()
+    existing_tables = set(sa.inspect(bind).get_table_names())
+
+    if 'goal_rule' not in existing_tables:
+        op.create_table(
+            'goal_rule',
         sa.Column('id', sa.Integer(), nullable=False),
         sa.Column('user_id', sa.Integer(), nullable=False),
         sa.Column('goal_id', sa.Integer(), nullable=False),
@@ -33,10 +37,11 @@ def upgrade():
         sa.ForeignKeyConstraint(['wallet_id'], ['wallet.id'], ),
         sa.PrimaryKeyConstraint('id'),
         sa.CheckConstraint('percentage >= 0 and percentage <= 100', name='ck_goal_rule_percentage')
-    )
+        )
 
-    op.create_table(
-        'goal_archive',
+    if 'goal_archive' not in existing_tables:
+        op.create_table(
+            'goal_archive',
         sa.Column('id', sa.Integer(), nullable=False),
         sa.Column('original_id', sa.Integer(), nullable=True),
         sa.Column('name', sa.String(length=50), nullable=True),
@@ -44,10 +49,11 @@ def upgrade():
         sa.Column('current_amount', sa.Float(), nullable=True),
         sa.Column('deleted_at', sa.DateTime(), server_default=sa.func.now(), nullable=False),
         sa.PrimaryKeyConstraint('id')
-    )
+        )
 
-    op.create_table(
-        'portfolio_snapshot',
+    if 'portfolio_snapshot' not in existing_tables:
+        op.create_table(
+            'portfolio_snapshot',
         sa.Column('id', sa.Integer(), nullable=False),
         sa.Column('user_id', sa.Integer(), nullable=False),
         sa.Column('total_cost', sa.Float(), nullable=False),
@@ -58,10 +64,11 @@ def upgrade():
         sa.Column('created_at', sa.DateTime(), server_default=sa.func.now(), nullable=False),
         sa.ForeignKeyConstraint(['user_id'], ['user.id'], ),
         sa.PrimaryKeyConstraint('id')
-    )
+        )
 
-    op.create_table(
-        'recurring_transaction',
+    if 'recurring_transaction' not in existing_tables:
+        op.create_table(
+            'recurring_transaction',
         sa.Column('id', sa.Integer(), nullable=False),
         sa.Column('user_id', sa.Integer(), nullable=False),
         sa.Column('wallet_id', sa.Integer(), nullable=True),
@@ -78,10 +85,11 @@ def upgrade():
         sa.ForeignKeyConstraint(['user_id'], ['user.id'], ),
         sa.ForeignKeyConstraint(['wallet_id'], ['wallet.id'], ),
         sa.PrimaryKeyConstraint('id')
-    )
+        )
 
-    op.create_table(
-        'category_budget',
+    if 'category_budget' not in existing_tables:
+        op.create_table(
+            'category_budget',
         sa.Column('id', sa.Integer(), nullable=False),
         sa.Column('user_id', sa.Integer(), nullable=False),
         sa.Column('category', sa.String(length=50), nullable=False),
@@ -94,10 +102,11 @@ def upgrade():
         sa.ForeignKeyConstraint(['user_id'], ['user.id'], ),
         sa.PrimaryKeyConstraint('id'),
         sa.UniqueConstraint('user_id', 'category', 'period', name='uq_budget_user_category_period')
-    )
+        )
 
-    op.create_table(
-        'exchange_rate',
+    if 'exchange_rate' not in existing_tables:
+        op.create_table(
+            'exchange_rate',
         sa.Column('id', sa.Integer(), nullable=False),
         sa.Column('base_currency', sa.String(length=10), nullable=False),
         sa.Column('quote_currency', sa.String(length=10), nullable=False),
@@ -105,24 +114,33 @@ def upgrade():
         sa.Column('fetched_at', sa.DateTime(), server_default=sa.func.now(), nullable=False),
         sa.PrimaryKeyConstraint('id'),
         sa.UniqueConstraint('base_currency', 'quote_currency', name='uq_exchange_rate_pair')
-    )
+        )
 
-    op.create_table(
-        'user_preference',
+    if 'user_preference' not in existing_tables:
+        op.create_table(
+            'user_preference',
         sa.Column('user_id', sa.Integer(), nullable=False),
         sa.Column('base_currency', sa.String(length=10), server_default='TRY', nullable=False),
         sa.Column('timezone', sa.String(length=64), server_default='Europe/Istanbul', nullable=False),
         sa.Column('created_at', sa.DateTime(), server_default=sa.func.now(), nullable=False),
         sa.ForeignKeyConstraint(['user_id'], ['user.id'], ),
         sa.PrimaryKeyConstraint('user_id')
-    )
+        )
 
 
 def downgrade():
-    op.drop_table('user_preference')
-    op.drop_table('exchange_rate')
-    op.drop_table('category_budget')
-    op.drop_table('recurring_transaction')
-    op.drop_table('portfolio_snapshot')
-    op.drop_table('goal_archive')
-    op.drop_table('goal_rule')
+    bind = op.get_bind()
+    inspector = sa.inspect(bind)
+    existing_tables = set(inspector.get_table_names())
+
+    for table_name in (
+        'user_preference',
+        'exchange_rate',
+        'category_budget',
+        'recurring_transaction',
+        'portfolio_snapshot',
+        'goal_archive',
+        'goal_rule',
+    ):
+        if table_name in existing_tables:
+            op.drop_table(table_name)
