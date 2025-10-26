@@ -32,6 +32,12 @@ def create_app():
     app.register_blueprint(main)
     app.register_blueprint(auth_bp, url_prefix='/auth')
 
+    @app.context_processor
+    def inject_feature_flags():
+        return {
+            'enable_pwa': app.config.get('ENABLE_PWA', False),
+        }
+
     return app
 
 # === Kullanıcı Yükleyici ===
