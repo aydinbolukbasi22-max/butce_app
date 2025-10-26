@@ -124,6 +124,11 @@
     <a class="btn btn-outline-primary" href="{{ url_for('main.export_wallets_csv') }}">Cüzdanlar (CSV)</a>
     <a class="btn btn-outline-primary" href="{{ url_for('main.export_goals_csv') }}">Hedefler (CSV)</a>
     <a class="btn btn-outline-primary" href="{{ url_for('main.export_goal_transfers_csv') }}">Hedef Aktarımları (CSV)</a>
+    <a class="btn btn-outline-primary" href="{{ url_for('main.export_budgets_csv') }}">Bütçeler (CSV)</a>
+    <a class="btn btn-outline-primary" href="{{ url_for('main.export_portfolio_csv') }}">Portföy Pozisyonları (CSV)</a>
+  </div>
+  <div class="alert alert-info mt-3 mb-0">
+    <strong>API İpucu:</strong> Otomatik raporlar için <code>/api/v1/summary</code> uç noktasını ve kişisel API anahtarınızı kullanabilirsiniz.
   </div>
 </div>
 {% endblock %}

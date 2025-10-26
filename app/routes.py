@@ -3,8 +3,15 @@ from datetime import datetime, timedelta
 from flask_login import login_required, current_user
 from io import StringIO
 import csv
+import base64
+import struct
+import hashlib
+import hmac
+import time
+import secrets
 from collections import defaultdict
-from typing import Dict, Iterable, List, Tuple
+from typing import Any, Dict, Iterable, List, Optional, Tuple
+from werkzeug.security import generate_password_hash
 from app import db
 from app.models import (
     Transaction,
@@ -23,6 +30,13 @@ from app.models import (
     CategoryBudget,
     ExchangeRate,
     UserPreference,
+    Notification,
+    NotificationPreference,
+    LinkedAccount,
+    LinkedTransaction,
+    UserSecuritySetting,
+    SharedAccess,
+    ApiToken,
 )
 
 main = Blueprint('main', __name__)
@@ -112,6 +126,186 @@ def _convert_currency(amount: float, from_currency: str, to_currency: str, rates
     return amount
 
 
+def _accessible_user_ids(include_self: bool = True) -> List[int]:
+    ids: List[int] = []
+    if include_self:
+        ids.append(current_user.id)
+    shares = SharedAccess.query.filter_by(member_id=current_user.id).all()
+    for share in shares:
+        if share.owner_id not in ids:
+            ids.append(share.owner_id)
+    return ids
+
+
+def _get_notification_pref(user_id: Optional[int] = None) -> NotificationPreference:
+    user_id = user_id or current_user.id
+    pref = NotificationPreference.query.filter_by(user_id=user_id).first()
+    if not pref:
+        pref = NotificationPreference(user_id=user_id)
+        db.session.add(pref)
+        db.session.commit()
+    return pref
+
+
+def _create_notification(
+    title: str,
+    message: str,
+    level: str = 'info',
+    *,
+    user_id: Optional[int] = None,
+    dedupe_key: Optional[str] = None,
+) -> Optional[Notification]:
+    user_id = user_id or current_user.id
+    if not user_id:
+        return None
+
+    _get_notification_pref(user_id)
+
+    query = Notification.query.filter_by(user_id=user_id)
+    if dedupe_key:
+        query = query.filter_by(dedupe_key=dedupe_key)
+        existing = query.order_by(Notification.created_at.desc()).first()
+        if existing and (datetime.utcnow() - existing.created_at) < timedelta(hours=6):
+            return existing
+
+    notification = Notification(
+        user_id=user_id,
+        title=title,
+        message=message,
+        level=level,
+        dedupe_key=dedupe_key,
+    )
+    db.session.add(notification)
+    db.session.commit()
+    return notification
+
+
+def _ensure_security_setting(user_id: Optional[int] = None) -> UserSecuritySetting:
+    user_id = user_id or current_user.id
+    setting = UserSecuritySetting.query.filter_by(user_id=user_id).first()
+    if not setting:
+        setting = UserSecuritySetting(user_id=user_id)
+        db.session.add(setting)
+        db.session.commit()
+    return setting
+
+
+def _generate_backup_codes(count: int = 6) -> List[str]:
+    return [secrets.token_hex(3) for _ in range(count)]
+
+
+def _generate_totp(secret: str, for_time: Optional[int] = None, interval: int = 30) -> str:
+    if not secret:
+        return ''
+    for_time = for_time or int(time.time())
+    counter = int(for_time / interval)
+    padding = '=' * ((8 - len(secret) % 8) % 8)
+    try:
+        key = base64.b32decode((secret + padding).upper())
+    except Exception:
+        return ''
+    msg = struct.pack('>Q', counter)
+    digest = hmac.new(key, msg, hashlib.sha1).digest()
+    offset = digest[-1] & 0x0F
+    code = (struct.unpack('>I', digest[offset:offset + 4])[0] & 0x7fffffff) % 1000000
+    return f"{code:06d}"
+
+
+def _verify_totp(secret: str, code: str, interval: int = 30) -> bool:
+    if not secret or not code:
+        return False
+    code = code.strip()
+    now = int(time.time())
+    for offset in (-interval, 0, interval):
+        expected = _generate_totp(secret, for_time=now + offset, interval=interval)
+        if expected == code:
+            return True
+    return False
+
+
+def _generate_cashflow_forecast(transactions: Iterable[Transaction], base_currency: str) -> Dict[str, Any]:
+    rates = _get_rate_map()
+    horizon_days = 30
+    now = datetime.utcnow()
+    start = now - timedelta(days=90)
+    income_total = 0.0
+    expense_total = 0.0
+    category_map: Dict[str, float] = defaultdict(float)
+    income_category: Dict[str, float] = defaultdict(float)
+
+    for tx in transactions:
+        if tx.date < start:
+            continue
+        wallet_currency = tx.wallet.currency if tx.wallet else base_currency
+        amount = _convert_currency(tx.amount, wallet_currency, base_currency, rates)
+        if tx.type == 'Gelir':
+            income_total += amount
+            income_category[tx.category] += amount
+        else:
+            expense_total += amount
+            category_map[tx.category] += amount
+
+    day_count = max((now - start).days, 1)
+    daily_income = income_total / day_count
+    daily_expense = expense_total / day_count
+    forecast_income = daily_income * horizon_days
+    forecast_expense = daily_expense * horizon_days
+
+    return {
+        'horizon_days': horizon_days,
+        'daily_income': daily_income,
+        'daily_expense': daily_expense,
+        'forecast_income': forecast_income,
+        'forecast_expense': forecast_expense,
+        'forecast_balance': forecast_income - forecast_expense,
+        'top_expense_categories': sorted(category_map.items(), key=lambda x: x[1], reverse=True)[:5],
+        'top_income_sources': sorted(income_category.items(), key=lambda x: x[1], reverse=True)[:5],
+    }
+
+
+def _project_goal_progress(goals: Iterable[Goal], net_daily_saving: float) -> List[dict]:
+    projections: List[dict] = []
+    for goal in goals:
+        remaining = max(goal.target_amount - (goal.current_amount or 0), 0)
+        days_needed = None
+        if net_daily_saving > 0:
+            days_needed = remaining / net_daily_saving if remaining else 0
+        projections.append({
+            'goal': goal,
+            'remaining': remaining,
+            'estimated_days': days_needed,
+        })
+    return projections
+
+
+def _shared_summary(owner_id: int, base_currency: str) -> Dict[str, Any]:
+    rates = _get_rate_map()
+    transactions = (Transaction.query
+                    .filter_by(user_id=owner_id)
+                    .order_by(Transaction.date.desc())
+                    .all())
+    income = 0.0
+    expense = 0.0
+    for tx in transactions:
+        wallet_currency = tx.wallet.currency if tx.wallet else base_currency
+        amount = _convert_currency(tx.amount, wallet_currency, base_currency, rates)
+        if tx.type == 'Gelir':
+            income += amount
+        else:
+            expense += amount
+
+    goals = Goal.query.filter_by(user_id=owner_id).all()
+    wallets = Wallet.query.filter_by(user_id=owner_id).all()
+    return {
+        'income': income,
+        'expense': expense,
+        'balance': income - expense,
+        'transaction_count': len(transactions),
+        'goal_count': len(goals),
+        'wallet_count': len(wallets),
+    }
+
+
 def _apply_goal_rules(transaction: Transaction) -> None:
     if transaction.type != 'Gelir':
         return
@@ -142,6 +336,14 @@ def _apply_goal_rules(transaction: Transaction) -> None:
         elif source_wallet:
             source_wallet.balance = (source_wallet.balance or 0) - amount
 
+        currency = transaction.wallet.currency if transaction.wallet else _get_user_preference().base_currency
+
+        _create_notification(
+            'Hedef Otomatik Aktarımı',
+            f"{goal.name} hedefine {amount:.2f} {currency} aktarıldı.",
+            dedupe_key=f"goal-rule-{goal.id}"
+        )
+
 
 def _generate_recurring_transactions() -> None:
     now = datetime.utcnow()
@@ -165,6 +367,11 @@ def _generate_recurring_transactions() -> None:
             _apply_goal_rules(transaction)
             item.last_generated = datetime.utcnow()
             item.schedule_next()
+            _create_notification(
+                'Tekrarlayan İşlem Gerçekleşti',
+                f"{item.category} kategorisinden {transaction.amount:.2f} {wallet.currency if wallet else ''} tutarında işlem oluşturuldu.",
+                dedupe_key=f"recurring-{item.id}"
+            )
     db.session.commit()
 
 
@@ -204,7 +411,25 @@ def _calculate_budget_usage(transactions: Iterable[Transaction], budgets: Iterab
             'warning': ratio >= budget.warning_threshold,
             'over': spent > converted_limit,
         })
-    return sorted(result, key=lambda x: x['ratio'], reverse=True)
+    result_sorted = sorted(result, key=lambda x: x['ratio'], reverse=True)
+    _process_budget_notifications(result_sorted, base_currency)
+    return result_sorted
+
+
+def _process_budget_notifications(usage_items: Iterable[dict], base_currency: str) -> None:
+    pref = _get_notification_pref()
+    threshold = pref.budget_threshold or 0.8
+    for item in usage_items:
+        model: CategoryBudget = item['model']
+        ratio = item.get('ratio', 0)
+        if ratio >= threshold:
+            percent = min(ratio * 100, 999)
+            _create_notification(
+                'Bütçe Uyarısı',
+                f"{model.category} kategorisindeki harcamalar %{percent:.1f} seviyesine ulaştı.",
+                level='warning',
+                dedupe_key=f"budget-{model.id}-{model.period}"
+            )
 
 
 def _build_portfolio_metrics(base_currency: str, *, store_snapshot: bool = True) -> dict:

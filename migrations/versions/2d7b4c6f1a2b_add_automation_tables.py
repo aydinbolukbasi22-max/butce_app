@@ -18,9 +18,22 @@ depends_on = None
 
 def upgrade():
     bind = op.get_bind()
-    existing_tables = set(sa.inspect(bind).get_table_names())
 
-    if 'goal_rule' not in existing_tables:
+    def has_table(name: str) -> bool:
+        """Return True when the given table already exists in the bound database."""
+        dialect = bind.dialect.name
+
+        if dialect == "sqlite":
+            result = bind.exec_driver_sql(
+                "SELECT name FROM sqlite_master WHERE type='table' AND name = :name",
+                {"name": name},
+            ).fetchone()
+            return result is not None
+
+        inspector = sa.inspect(bind)
+        return name in inspector.get_table_names()
+
+    if not has_table('goal_rule'):
         op.create_table(
             'goal_rule',
         sa.Column('id', sa.Integer(), nullable=False),
@@ -39,7 +52,7 @@ def upgrade():
         sa.CheckConstraint('percentage >= 0 and percentage <= 100', name='ck_goal_rule_percentage')
         )
 
-    if 'goal_archive' not in existing_tables:
+    if not has_table('goal_archive'):
         op.create_table(
             'goal_archive',
         sa.Column('id', sa.Integer(), nullable=False),
@@ -51,7 +64,7 @@ def upgrade():
         sa.PrimaryKeyConstraint('id')
         )
 
-    if 'portfolio_snapshot' not in existing_tables:
+    if not has_table('portfolio_snapshot'):
         op.create_table(
             'portfolio_snapshot',
         sa.Column('id', sa.Integer(), nullable=False),
@@ -66,7 +79,7 @@ def upgrade():
         sa.PrimaryKeyConstraint('id')
         )
 
-    if 'recurring_transaction' not in existing_tables:
+    if not has_table('recurring_transaction'):
         op.create_table(
             'recurring_transaction',
         sa.Column('id', sa.Integer(), nullable=False),
@@ -87,7 +100,7 @@ def upgrade():
         sa.PrimaryKeyConstraint('id')
         )
 
-    if 'category_budget' not in existing_tables:
+    if not has_table('category_budget'):
         op.create_table(
             'category_budget',
         sa.Column('id', sa.Integer(), nullable=False),
@@ -104,7 +117,7 @@ def upgrade():
         sa.UniqueConstraint('user_id', 'category', 'period', name='uq_budget_user_category_period')
         )
 
-    if 'exchange_rate' not in existing_tables:
+    if not has_table('exchange_rate'):
         op.create_table(
             'exchange_rate',
         sa.Column('id', sa.Integer(), nullable=False),
@@ -116,7 +129,7 @@ def upgrade():
         sa.UniqueConstraint('base_currency', 'quote_currency', name='uq_exchange_rate_pair')
         )
 
-    if 'user_preference' not in existing_tables:
+    if not has_table('user_preference'):
         op.create_table(
             'user_preference',
         sa.Column('user_id', sa.Integer(), nullable=False),

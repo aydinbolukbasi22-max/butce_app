@@ -17,6 +17,7 @@ def create_app():
     app.config['SECRET_KEY'] = os.getenv('SECRET_KEY', 'super_secret_key')
     app.config['SQLALCHEMY_DATABASE_URI'] = 'sqlite:///bütçe.db'
     app.config['SQLALCHEMY_TRACK_MODIFICATIONS'] = False
+    app.config['ENABLE_PWA'] = os.getenv('ENABLE_PWA', '0') == '1'
 
     # Uzantıları başlat
     db.init_app(app)
