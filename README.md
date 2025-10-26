@@ -68,6 +68,18 @@ Sol menüde yer alan bağlantılar aşağıdaki modüllere erişmenizi sağlar:
 
 Eğer bu bağlantıları görmüyorsanız `app/templates/base.html` dosyasının güncel sürümünü deploy ettiğinizden ve son Alembic migrasyonlarını (`python run.py`) başarıyla çalıştırdığınızdan emin olun.
 
+### 5.2 Güvenlik, Paylaşım ve API Anahtarları
+
+- **İki Aşamalı Doğrulama:** `/guvenlik` ekranından TOTP kurulumu başlatılabilir, doğrulama kodu onaylandıktan sonra yedek kodlar indirilip gerektiğinde yenilenebilir.
+- **Paylaşım Yönetimi:** `/paylasim` ekranında kullanıcı adını girerek görüntüleme/düzenleme rolleri tanımlayabilir, dilediğinizde erişimi kaldırabilirsiniz.
+- **API Anahtarı Oluşturma:** `/gelistirici` paneli yeni anahtarlar üretip bunların durumunu listeler; oluşan anahtar `X-API-KEY` başlığıyla `GET /api/v1/summary` çağrısında kullanılabilir.
+
+### 5.3 Otomasyon ve Entegrasyonlar
+
+- **Tekrarlayan İşlemler:** `/tekrarlayan` sayfasındaki şablonlar çalıştırıldıkça kayıtlar otomatik oluşturulur; pasifleştirildiğinde tekrar tetiklenmez.
+- **Kategori Bütçeleri:** `/butceler` panelinden limit ve uyarı yüzdesi belirleyerek aşım durumlarını öngörüler ekranında takip edebilirsiniz.
+- **CSV İçe Aktarım:** `/entegrasyonlar` ekranında banka/borsa hareketlerini `date, amount, type, category, description` başlıklarını içeren CSV dosyalarıyla ekleyip ister doğrudan işlem kaydı oluşturabilir ister sadece kayıt tutabilirsiniz.
+
 ## 6. Geliştirme Önerileri
 - **Makine Öğrenimi Tabanlı Öneriler:** Kullanıcı davranışını analiz ederek birikim hedefleri veya yatırım dağılımı için kişiselleştirilmiş öneriler sunulabilir.
 - **Gerçek Zamanlı API Entegrasyonları:** Açık bankacılık ve borsa API’leriyle otomatik veri senkronizasyonu yapılabilir.
