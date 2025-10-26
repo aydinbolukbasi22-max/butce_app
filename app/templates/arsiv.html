@@ -15,7 +15,7 @@
           <td>{{ r.current_amount }}</td>
           <td>{{ r.deleted_at.strftime('%d.%m.%Y %H:%M') }}</td>
           <td>
-            <form action="/arsiv/geri_al/{{ r.id }}" method="POST" style="display:inline;">
+            <form action="{{ url_for('main.arsiv_geri_al', archive_id=r.id) }}" method="POST" style="display:inline;">
               <button class="btn btn-sm btn-outline-success">Geri Al</button>
             </form>
           </td>
@@ -27,5 +27,5 @@
     </table>
   </div>
 </div>
-<a href="/" class="btn btn-secondary mt-3">Geri</a>
+<a href="{{ url_for('main.index') }}" class="btn btn-secondary mt-3">Geri</a>
 {% endblock %}

@@ -4,7 +4,7 @@ from app.models import User
 from app import db
 from urllib.parse import urlparse
 
-auth_bp = Blueprint('auth', __name__)
+auth_bp = Blueprint('auth', __name__, url_prefix='/auth')
 
 # === Kayıt ===
 @auth_bp.route('/register', methods=['GET', 'POST'])

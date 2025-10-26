@@ -45,9 +45,9 @@
 
     <div class="mt-2 d-flex gap-2 flex-wrap">
       <button class="btn btn-sm btn-outline-primary" data-bs-toggle="modal" data-bs-target="#aktarModal{{ g.id }}">Aktar</button>
-      <a class="btn btn-sm btn-outline-secondary" href="/hedef/gecmis/{{ g.id }}">Geçmiş</a>
-      <a class="btn btn-sm btn-outline-warning" href="/hedef/duzenle/{{ g.id }}">Düzenle</a>
-      <form action="/hedef/sil/{{ g.id }}" method="POST" onsubmit="return confirm('Bu hedefi silmek istediğine emin misin?');" style="display:inline;">
+      <a class="btn btn-sm btn-outline-secondary" href="{{ url_for('main.hedef_gecmis', goal_id=g.id) }}">Geçmiş</a>
+      <a class="btn btn-sm btn-outline-warning" href="{{ url_for('main.hedef_duzenle', goal_id=g.id) }}">Düzenle</a>
+      <form action="{{ url_for('main.hedef_sil', goal_id=g.id) }}" method="POST" onsubmit="return confirm('Bu hedefi silmek istediğine emin misin?');" style="display:inline;">
         <button class="btn btn-sm btn-outline-danger">Sil</button>
       </form>
     </div>
@@ -56,7 +56,7 @@
   <!-- Aktarım Modal -->
   <div class="modal fade" id="aktarModal{{ g.id }}" tabindex="-1" aria-hidden="true">
     <div class="modal-dialog">
-      <form class="modal-content" method="POST" action="/hedef/aktar/{{ g.id }}">
+      <form class="modal-content" method="POST" action="{{ url_for('main.hedef_aktar', goal_id=g.id) }}">
         <div class="modal-header">
           <h5 class="modal-title">Hedefe Aktar: {{ g.name }}</h5>
           <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
@@ -65,6 +65,15 @@
           <div class="mb-2">
             <label class="form-label">Tutar</label>
             <input name="amount" type="number" step="0.01" class="form-control" required>
+          </div>
+          <div class="mb-2">
+            <label class="form-label">Kaynak Cüzdan</label>
+            <select name="wallet_id" class="form-select" required>
+              <option value="" selected disabled>Seçiniz</option>
+              {% for w in wallets %}
+              <option value="{{ w.id }}">{{ w.name }} ({{ '%.2f'|format(w.balance) }} {{ w.currency }})</option>
+              {% endfor %}
+            </select>
           </div>
           <div class="mb-2">
             <label class="form-label">Tarih (opsiyonel)</label>

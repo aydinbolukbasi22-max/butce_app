@@ -11,6 +11,6 @@
     <input name="password" type="password" class="form-control" required>
   </div>
   <button class="btn btn-success w-100">Kayıt Ol</button>
-  <p class="text-center mt-3"><a href="/auth/login">Zaten hesabın var mı?</a></p>
+  <p class="text-center mt-3"><a href="{{ url_for('auth.login') }}">Zaten hesabın var mı?</a></p>
 </form>
 {% endblock %}

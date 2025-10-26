@@ -15,6 +15,6 @@
     <input name="current" type="number" step="0.01" class="form-control" value="{{ goal.current_amount }}" required>
   </div>
   <button class="btn btn-success">Kaydet</button>
-  <a href="/" class="btn btn-secondary">İptal</a>
+  <a href="{{ url_for('main.index') }}" class="btn btn-secondary">İptal</a>
 </form>
 {% endblock %}

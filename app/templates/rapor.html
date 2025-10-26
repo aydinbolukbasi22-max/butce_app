@@ -4,10 +4,10 @@
 <div class="card p-3 mt-3 shadow-sm">
   <p>Verilerini CSV olarak indir (Excel ile açabilirsin).</p>
   <div class="d-grid gap-2">
-    <a class="btn btn-primary" href="/export/transactions.csv">İşlemler (CSV)</a>
-    <a class="btn btn-primary" href="/export/wallets.csv">Cüzdanlar (CSV)</a>
-    <a class="btn btn-primary" href="/export/goals.csv">Hedefler (CSV)</a>
-    <a class="btn btn-primary" href="/export/goal_transfers.csv">Hedef Aktarımları (CSV)</a>
+    <a class="btn btn-primary" href="{{ url_for('main.export_transactions_csv') }}">İşlemler (CSV)</a>
+    <a class="btn btn-primary" href="{{ url_for('main.export_wallets_csv') }}">Cüzdanlar (CSV)</a>
+    <a class="btn btn-primary" href="{{ url_for('main.export_goals_csv') }}">Hedefler (CSV)</a>
+    <a class="btn btn-primary" href="{{ url_for('main.export_goal_transfers_csv') }}">Hedef Aktarımları (CSV)</a>
   </div>
 </div>
 {% endblock %}
