@@ -1,5 +1,3 @@
-from flask import Blueprint
+from app.auth.routes import auth_bp
 
-auth_bp = Blueprint('auth', __name__, url_prefix='/auth')
-
-from app.auth import routes
+__all__ = ['auth_bp']
