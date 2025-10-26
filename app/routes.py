@@ -1,10 +1,20 @@
-from flask import Blueprint, render_template, request, redirect, url_for, jsonify, Response
+from flask import Blueprint, render_template, request, redirect, url_for, jsonify, Response, flash
 from datetime import datetime
 from flask_login import login_required, current_user
 from io import StringIO
 import csv
 from app import db
-from app.models import Transaction, Wallet, Goal, GoalTransfer, GoalArchive
+from app.models import (
+    Transaction,
+    Wallet,
+    Goal,
+    GoalTransfer,
+    GoalArchive,
+    InvestmentAsset,
+    InvestmentPosition,
+    InvestmentTransaction,
+    InvestmentPrice,
+)
 
 main = Blueprint('main', __name__)
 
@@ -28,13 +38,191 @@ def index():
              .order_by(Goal.id.desc())
              .all())
     wallets = Wallet.query.filter_by(user_id=current_user.id).all()
+
+    investment_positions = InvestmentPosition.query.filter_by(user_id=current_user.id).all()
+    total_investment_cost = sum(p.quantity * p.average_price for p in investment_positions)
+    total_investment_value = 0.0
+    for p in investment_positions:
+        asset = p.asset
+        latest_price = asset.latest_price_value() if asset else None
+        total_investment_value += (latest_price or 0.0) * p.quantity
+    total_investment_gain = total_investment_value - total_investment_cost
+
     return render_template('index.html',
                            transactions=transactions,
                            total_income=total_income,
                            total_expense=total_expense,
                            balance=balance,
                            goals=goals,
-                           wallets=wallets)
+                           wallets=wallets,
+                           total_investment_value=total_investment_value,
+                           total_investment_cost=total_investment_cost,
+                           total_investment_gain=total_investment_gain)
+
+
+# === Yatırım Yönetimi ===
+@main.route('/yatirimlar', methods=['GET', 'POST'])
+@login_required
+def yatirimlar():
+    wallets = Wallet.query.filter_by(user_id=current_user.id).all()
+    assets = (InvestmentAsset.query
+              .filter_by(user_id=current_user.id)
+              .order_by(InvestmentAsset.symbol.asc())
+              .all())
+
+    if request.method == 'POST':
+        form_type = request.form.get('form_type')
+        try:
+            if form_type == 'asset':
+                symbol = request.form['symbol'].upper().strip()
+                name = request.form['name'].strip()
+                category = request.form.get('category', '').strip() or None
+                currency = request.form.get('currency', 'TRY').strip() or 'TRY'
+                asset = InvestmentAsset(
+                    user_id=current_user.id,
+                    symbol=symbol,
+                    name=name,
+                    category=category,
+                    currency=currency
+                )
+                db.session.add(asset)
+                db.session.commit()
+                flash('Yeni yatırım varlığı oluşturuldu.', 'success')
+
+            elif form_type == 'position':
+                asset_id = int(request.form['asset_id'])
+                quantity = float(request.form.get('quantity', 0) or 0)
+                average_price = float(request.form.get('average_price', 0) or 0)
+                wallet_id = request.form.get('wallet_id')
+
+                asset = InvestmentAsset.query.filter_by(id=asset_id, user_id=current_user.id).first_or_404()
+                position = InvestmentPosition(
+                    user_id=current_user.id,
+                    asset_id=asset.id,
+                    quantity=quantity,
+                    average_price=average_price,
+                    wallet_id=int(wallet_id) if wallet_id else None
+                )
+                db.session.add(position)
+
+                if wallet_id and quantity and average_price:
+                    wallet = Wallet.query.filter_by(id=int(wallet_id), user_id=current_user.id).first()
+                    if wallet:
+                        wallet.balance -= quantity * average_price
+
+                db.session.commit()
+                flash('Yeni yatırım pozisyonu eklendi.', 'success')
+
+            elif form_type == 'price':
+                asset_id = int(request.form['asset_id'])
+                price = float(request.form['price'])
+                recorded_at_str = request.form.get('recorded_at')
+                source = request.form.get('source', '').strip() or None
+
+                InvestmentAsset.query.filter_by(id=asset_id, user_id=current_user.id).first_or_404()
+
+                recorded_at = datetime.strptime(recorded_at_str, '%Y-%m-%dT%H:%M') if recorded_at_str else datetime.utcnow()
+                price_entry = InvestmentPrice(
+                    asset_id=asset_id,
+                    price=price,
+                    source=source,
+                    recorded_at=recorded_at
+                )
+                db.session.add(price_entry)
+                db.session.commit()
+                flash('Fiyat güncellemesi kaydedildi.', 'success')
+
+            elif form_type == 'transaction':
+                position_id = int(request.form['position_id'])
+                action = request.form['action']
+                quantity = float(request.form['quantity'])
+                price = float(request.form['price'])
+                executed_at_str = request.form.get('executed_at')
+                note = request.form.get('note', '').strip() or None
+
+                position = InvestmentPosition.query.filter_by(id=position_id, user_id=current_user.id).first_or_404()
+                wallet = None
+                if position.wallet_id:
+                    wallet = Wallet.query.filter_by(id=position.wallet_id, user_id=current_user.id).first()
+
+                if action == 'SELL' and quantity > position.quantity:
+                    flash('Satış miktarı mevcut pozisyon adedinden fazla olamaz.', 'warning')
+                    return redirect(url_for('main.yatirimlar'))
+
+                executed_at = datetime.strptime(executed_at_str, '%Y-%m-%dT%H:%M') if executed_at_str else datetime.utcnow()
+                total_amount = price * quantity
+
+                transaction = InvestmentTransaction(
+                    user_id=current_user.id,
+                    position_id=position.id,
+                    action=action,
+                    quantity=quantity,
+                    price=price,
+                    total_amount=total_amount,
+                    executed_at=executed_at,
+                    note=note
+                )
+                db.session.add(transaction)
+
+                if action == 'BUY':
+                    existing_cost = position.average_price * position.quantity
+                    new_quantity = position.quantity + quantity
+                    position.quantity = new_quantity
+                    position.average_price = (existing_cost + total_amount) / new_quantity if new_quantity else 0
+                    if wallet:
+                        wallet.balance -= total_amount
+                else:  # SELL
+                    position.quantity -= quantity
+                    if position.quantity <= 0:
+                        position.quantity = 0
+                        position.average_price = 0
+                    if wallet:
+                        wallet.balance += total_amount
+
+                db.session.commit()
+                flash('Yatırım işlemi kaydedildi.', 'success')
+
+        except Exception:
+            db.session.rollback()
+            flash('İşlem sırasında bir hata oluştu.', 'danger')
+
+        return redirect(url_for('main.yatirimlar'))
+
+    positions = (InvestmentPosition.query
+                 .filter_by(user_id=current_user.id)
+                 .order_by(InvestmentPosition.created_at.desc())
+                 .all())
+
+    position_rows = []
+    total_cost = 0.0
+    total_value = 0.0
+    for position in positions:
+        asset = position.asset
+        latest_price = asset.latest_price_value() if asset else None
+        market_value = (latest_price or 0.0) * position.quantity
+        cost = position.quantity * position.average_price
+        total_cost += cost
+        total_value += market_value
+        position_rows.append({
+            'position': position,
+            'asset': asset,
+            'latest_price': latest_price,
+            'market_value': market_value,
+            'cost': cost,
+            'pnl': market_value - cost
+        })
+
+    total_gain = total_value - total_cost
+
+    return render_template(
+        'yatirimlar.html',
+        assets=assets,
+        wallets=wallets,
+        positions=position_rows,
+        total_value=total_value,
+        total_cost=total_cost,
+        total_gain=total_gain
+    )
 
 # === Grafikler ===
 @main.route('/grafikler')
