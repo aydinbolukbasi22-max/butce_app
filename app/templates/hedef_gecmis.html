@@ -1,0 +1,17 @@
+{% extends "base.html" %}{% block content %}
+<h3>🎯 {{ goal.name }} – Aktarım Geçmişi</h3>
+<p class="text-muted">Hedef: {{ goal.target_amount }} | Mevcut: {{ goal.current_amount }}</p>
+<div class="card p-3">
+  <div class="table-responsive">
+    <table class="table align-middle">
+      <thead class="table-light"><tr><th>Tarih</th><th>Tutar</th><th>Not</th></tr></thead>
+      <tbody>
+        {% for t in transfers %}
+        <tr><td>{{ t.date.strftime('%d.%m.%Y') }}</td><td>{{ t.amount }}</td><td>{{ t.note }}</td></tr>
+        {% else %}<tr><td colspan="3" class="text-center text-muted">Kayıt yok.</td></tr>{% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+<a class="btn btn-secondary mt-3" href="/">Geri</a>
+{% endblock %}

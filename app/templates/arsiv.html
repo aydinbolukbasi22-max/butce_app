@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% block content %}
+<h3>🗃️ Silinmiş Hedefler Arşivi</h3>
+<div class="card p-3">
+  <div class="table-responsive">
+    <table class="table align-middle">
+      <thead class="table-light">
+        <tr><th>Ad</th><th>Hedef Tutarı</th><th>Mevcut</th><th>Silinme Tarihi</th><th>İşlem</th></tr>
+      </thead>
+      <tbody>
+        {% for r in records %}
+        <tr>
+          <td>{{ r.name }}</td>
+          <td>{{ r.target_amount }}</td>
+          <td>{{ r.current_amount }}</td>
+          <td>{{ r.deleted_at.strftime('%d.%m.%Y %H:%M') }}</td>
+          <td>
+            <form action="/arsiv/geri_al/{{ r.id }}" method="POST" style="display:inline;">
+              <button class="btn btn-sm btn-outline-success">Geri Al</button>
+            </form>
+          </td>
+        </tr>
+        {% else %}
+        <tr><td colspan="5" class="text-center text-muted">Arşiv boş.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+<a href="/" class="btn btn-secondary mt-3">Geri</a>
+{% endblock %}

@@ -1,0 +1,49 @@
+<!doctype html><html lang="tr"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bütçe Takip</title>
+<link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#f1f5f9;--sb:#1e293b;--sb2:#334155;--txt:#0f172a;--acc:#10b981}
+[data-theme=dark]{--bg:#0f172a;--sb:#020617;--sb2:#1e293b;--txt:#e2e8f0;--acc:#22d3ee}
+body{background:var(--bg);color:var(--txt);font-family:Poppins,sans-serif}
+.sidebar{height:100vh;width:220px;position:fixed;inset:0 auto 0 0;background:var(--sb);color:#fff;padding-top:30px}
+.sidebar a{color:#cbd5e1;display:block;padding:10px 20px;text-decoration:none}
+.sidebar a:hover{background:var(--sb2);color:#fff}
+.content{margin-left:220px;padding:25px}
+.topbar{display:flex;justify-content:space-between;align-items:center;margin-bottom:20px}
+.theme{background:var(--acc);color:#fff;border:0;padding:6px 14px;border-radius:10px}
+.card{border:0;border-radius:15px;box-shadow:0 3px 6px rgba(0,0,0,.08)}
+@media(max-width:768px){.sidebar{width:100%;height:auto;position:relative}.content{margin-left:0}.topbar{flex-direction:column;gap:8px;align-items:flex-start}}
+</style></head>
+<body data-theme="light">
+<div class="sidebar">
+  <h4 class="text-center mb-4">💰 Bütçe Takip</h4>
+  <a href="/">🏠 Ana Sayfa</a>
+  <a href="/ekle">➕ Gelir / Gider Ekle</a>
+  <a href="/hedef">🎯 Hedef Belirle</a>
+  <a href="/arsiv">🗃️ Arşiv</a>
+  <a href="/filtre">🔍 Filtre</a>
+  <a href="/grafikler">📊 Grafikler</a>
+  <a href="/cuzdanlar">💼 Hesaplar</a>
+  <a href="/transfer">🔁 Transfer</a>
+  <a href="/rapor">📤 Dışa Aktar</a>
+  <a href="/auth/logout">🚪 Çıkış Yap</a>
+
+</div>
+<div class="content">
+  <div class="topbar">
+    <div class="fw-semibold">{{ now().strftime('%d %B %Y') }}</div>
+    <button class="theme" onclick="toggleTheme()">🌙 Karanlık</button>
+  </div>
+  {% block content %}{% endblock %}
+</div>
+<script>
+function toggleTheme(){
+  const b=document.body;const n=b.getAttribute("data-theme")==="light"?"dark":"light";
+  b.setAttribute("data-theme",n);
+  document.querySelector(".theme").textContent=n==="light"?"🌙 Karanlık":"☀️ Aydınlık";
+}
+</script>
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+</body></html>

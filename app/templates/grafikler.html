@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+{% block content %}
+<h3>📊 Finansal Grafikler</h3>
+
+<div class="row mt-4">
+  <div class="col-md-6">
+    <div class="card p-3 shadow-sm">
+      <h5>Aylık Gelir – Gider Grafiği</h5>
+      <canvas id="aylikChart"></canvas>
+    </div>
+  </div>
+
+  <div class="col-md-6">
+    <div class="card p-3 shadow-sm">
+      <h5>Kategori Bazlı Harcama Dağılımı</h5>
+      <canvas id="kategoriChart"></canvas>
+    </div>
+  </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<script>
+const aylikCtx = document.getElementById('aylikChart');
+new Chart(aylikCtx, {
+  type: 'bar',
+  data: {
+    labels: {{ months|tojson }},
+    datasets: [
+      {label: 'Gelir', data: {{ gelirler|tojson }}, backgroundColor: 'rgba(75,192,192,0.6)'},
+      {label: 'Gider', data: {{ giderler|tojson }}, backgroundColor: 'rgba(255,99,132,0.6)'}
+    ]
+  },
+  options: {responsive: true, plugins: {legend: {position: 'top'}}}
+});
+
+const kategoriCtx = document.getElementById('kategoriChart');
+new Chart(kategoriCtx, {
+  type: 'pie',
+  data: {
+    labels: {{ kategori_data.keys()|list|tojson }},
+    datasets: [{
+      data: {{ kategori_data.values()|list|tojson }},
+      backgroundColor: ['#ff6384','#36a2eb','#ffcd56','#4bc0c0','#9966ff','#ff9f40']
+    }]
+  },
+  options: {responsive: true}
+});
+</script>
+{% endblock %}

@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="container mt-4">
+  <h2>💼 Cüzdanlarım</h2>
+
+  <form method="POST" class="mb-4">
+    <div class="input-group">
+      <input type="text" name="name" placeholder="Cüzdan Adı" class="form-control" required>
+      <select name="currency" class="form-select">
+        <option value="TRY">TRY (₺)</option>
+        <option value="USD">USD ($)</option>
+        <option value="EUR">EUR (€)</option>
+      </select>
+      <button class="btn btn-success">Ekle</button>
+    </div>
+  </form>
+
+  <table class="table table-striped">
+    <thead>
+      <tr>
+        <th>Ad</th>
+        <th>Bakiye</th>
+        <th>Para Birimi</th>
+        <th>Oluşturulma</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for w in wallets %}
+      <tr>
+        <td>{{ w.name }}</td>
+        <td>{{ "%.2f"|format(w.balance) }}</td>
+        <td>{{ w.currency }}</td>
+        <td>{{ w.created_at.strftime('%d.%m.%Y') }}</td>
+      </tr>
+      {% else %}
+      <tr><td colspan="4" class="text-center text-muted">Henüz cüzdan eklenmemiş</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}

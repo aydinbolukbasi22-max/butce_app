@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block content %}
+<h3>🧾 Kayıt Ol</h3>
+<form method="POST" class="card p-3 mt-3 shadow-sm">
+  <div class="mb-3">
+    <label class="form-label">Kullanıcı Adı</label>
+    <input name="username" class="form-control" required>
+  </div>
+  <div class="mb-3">
+    <label class="form-label">Parola</label>
+    <input name="password" type="password" class="form-control" required>
+  </div>
+  <button class="btn btn-success w-100">Kayıt Ol</button>
+  <p class="text-center mt-3"><a href="/auth/login">Zaten hesabın var mı?</a></p>
+</form>
+{% endblock %}

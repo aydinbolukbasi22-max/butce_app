@@ -1,0 +1,63 @@
+{% extends "base.html" %}
+{% block content %}
+<h3>🔍 Kayıt Arama & Filtreleme</h3>
+
+<form method="POST" class="card p-3 mt-3 shadow-sm">
+  <div class="row g-3">
+    <div class="col-md-3">
+      <label class="form-label">Kategori</label>
+      <input name="kategori" class="form-control" placeholder="örn: Gıda, Kira">
+    </div>
+    <div class="col-md-3">
+      <label class="form-label">Başlangıç Tarihi</label>
+      <input type="date" name="baslangic" class="form-control">
+    </div>
+    <div class="col-md-3">
+      <label class="form-label">Bitiş Tarihi</label>
+      <input type="date" name="bitis" class="form-control">
+    </div>
+    <div class="col-md-3">
+      <label class="form-label">Not İçeriği</label>
+      <input name="not_icerik" class="form-control" placeholder="Not içinde ara">
+    </div>
+  </div>
+
+  <div class="row g-3 mt-2">
+    <div class="col-md-3">
+      <label class="form-label">Min. Tutar</label>
+      <input name="min_tutar" type="number" step="0.01" class="form-control">
+    </div>
+    <div class="col-md-3">
+      <label class="form-label">Maks. Tutar</label>
+      <input name="max_tutar" type="number" step="0.01" class="form-control">
+    </div>
+    <div class="col-md-3 d-flex align-items-end">
+      <button class="btn btn-primary w-100">Filtrele</button>
+    </div>
+  </div>
+</form>
+
+{% if results %}
+<div class="card mt-4 p-3 shadow-sm">
+  <h5>Sonuçlar</h5>
+  <div class="table-responsive">
+    <table class="table table-striped">
+      <thead>
+        <tr><th>Tür</th><th>Kategori</th><th>Tutar</th><th>Tarih</th><th>Not</th></tr>
+      </thead>
+      <tbody>
+        {% for t in results %}
+        <tr>
+          <td>{{ t.type }}</td>
+          <td>{{ t.category }}</td>
+          <td>{{ t.amount }}</td>
+          <td>{{ t.date.strftime('%d.%m.%Y') }}</td>
+          <td>{{ t.note }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endif %}
+{% endblock %}
