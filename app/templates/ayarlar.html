@@ -1,0 +1,96 @@
+{% extends "base.html" %}
+{% block content %}
+<h2 class="fw-bold mb-4">Kullanıcı Ayarları</h2>
+
+<div class="row g-4">
+  <div class="col-lg-4">
+    <div class="card">
+      <div class="card-header">Profil Tercihleri</div>
+      <div class="card-body">
+        <form method="POST" class="row g-3">
+          <div class="col-12">
+            <label class="form-label">Baz Para Birimi</label>
+            <input type="text" name="base_currency" class="form-control" value="{{ pref.base_currency }}" required>
+          </div>
+          <div class="col-12">
+            <label class="form-label">Zaman Dilimi</label>
+            <input type="text" name="timezone" class="form-control" value="{{ pref.timezone }}">
+          </div>
+          <div class="col-12 text-end">
+            <button class="btn btn-primary">Güncelle</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+  <div class="col-lg-8">
+    <div class="card h-100">
+      <div class="card-header d-flex justify-content-between align-items-center">
+        <span>Döviz Kurları</span>
+        <button class="btn btn-sm btn-outline-primary" data-bs-toggle="modal" data-bs-target="#rateCreateModal">Yeni Kur</button>
+      </div>
+      <div class="table-responsive">
+        <table class="table align-middle mb-0">
+          <thead class="table-light">
+            <tr>
+              <th>Baz</th>
+              <th>Karşıt</th>
+              <th>Kur</th>
+              <th>Güncelleme</th>
+              <th class="text-end">İşlemler</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for rate in rates %}
+            <tr>
+              <td>{{ rate.base_currency }}</td>
+              <td>{{ rate.quote_currency }}</td>
+              <td>{{ '%.4f'|format(rate.rate) }}</td>
+              <td>{{ rate.fetched_at.strftime('%d.%m.%Y %H:%M') }}</td>
+              <td class="text-end">
+                <form class="d-inline" method="POST" action="{{ url_for('main.kur_sil', rate_id=rate.id) }}" onsubmit="return confirm('Kur kaydını silmek istediğinize emin misiniz?');">
+                  <button class="btn btn-sm btn-outline-danger">Sil</button>
+                </form>
+              </td>
+            </tr>
+            {% else %}
+            <tr>
+              <td colspan="5" class="text-center text-muted py-4">Tanımlı kur bulunmuyor.</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="modal fade" id="rateCreateModal" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog">
+    <form class="modal-content" method="POST" action="{{ url_for('main.kur_ekle') }}">
+      <div class="modal-header">
+        <h5 class="modal-title">Döviz Kuru Ekle</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+      </div>
+      <div class="modal-body">
+        <div class="mb-3">
+          <label class="form-label">Baz Para Birimi</label>
+          <input type="text" name="base_currency" class="form-control" value="{{ pref.base_currency }}" required>
+        </div>
+        <div class="mb-3">
+          <label class="form-label">Karşıt Para Birimi</label>
+          <input type="text" name="quote_currency" class="form-control" required>
+        </div>
+        <div class="mb-3">
+          <label class="form-label">Kur</label>
+          <input type="number" step="0.0001" min="0" name="rate" class="form-control" required>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-primary">Kaydet</button>
+        <button type="button" class="btn btn-light" data-bs-dismiss="modal">Vazgeç</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endblock %}

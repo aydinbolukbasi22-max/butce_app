@@ -1,0 +1,179 @@
+{% extends "base.html" %}
+{% block content %}
+<h2 class="fw-bold mb-4">Tekrarlayan İşlemler</h2>
+
+<div class="row g-4">
+  <div class="col-lg-5">
+    <div class="card">
+      <div class="card-header">Yeni Plan Oluştur</div>
+      <div class="card-body">
+        <form method="POST" class="row g-3">
+          <div class="col-md-6">
+            <label class="form-label">Tür</label>
+            <select name="type" class="form-select" required>
+              <option value="Gelir">Gelir</option>
+              <option value="Gider">Gider</option>
+            </select>
+          </div>
+          <div class="col-md-6">
+            <label class="form-label">Kategori</label>
+            <input type="text" name="category" class="form-control" required>
+          </div>
+          <div class="col-md-6">
+            <label class="form-label">Tutar</label>
+            <input type="number" step="0.01" name="amount" class="form-control" required>
+          </div>
+          <div class="col-md-6">
+            <label class="form-label">Cüzdan</label>
+            <select name="wallet_id" class="form-select">
+              <option value="">Seçilmedi</option>
+              {% for wallet in wallets %}
+              <option value="{{ wallet.id }}">{{ wallet.name }} ({{ wallet.currency }})</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div class="col-md-6">
+            <label class="form-label">Başlangıç</label>
+            <input type="datetime-local" name="next_run" class="form-control" required>
+          </div>
+          <div class="col-md-6">
+            <label class="form-label">Bitiş (opsiyonel)</label>
+            <input type="datetime-local" name="end_date" class="form-control">
+          </div>
+          <div class="col-12">
+            <label class="form-label">Sıklık</label>
+            <select name="frequency" class="form-select" required>
+              <option value="gunluk">Günlük</option>
+              <option value="haftalik">Haftalık</option>
+              <option value="iki_haftalik">İki Haftada Bir</option>
+              <option value="aylik" selected>Aylık</option>
+              <option value="yillik">Yıllık</option>
+            </select>
+          </div>
+          <div class="col-12">
+            <label class="form-label">Not</label>
+            <textarea name="note" class="form-control" rows="2"></textarea>
+          </div>
+          <div class="col-12 text-end">
+            <button class="btn btn-primary">Kaydet</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+  <div class="col-lg-7">
+    <div class="card h-100">
+      <div class="card-header">Planlanmış İşlemler</div>
+      <div class="table-responsive">
+        <table class="table align-middle mb-0">
+          <thead class="table-light">
+            <tr>
+              <th>Kategori</th>
+              <th>Tutar</th>
+              <th>Sıklık</th>
+              <th>Sonraki Tarih</th>
+              <th>Durum</th>
+              <th class="text-end">İşlemler</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for item in items %}
+            <tr class="{% if not item.is_active %}table-secondary{% endif %}">
+              <td>{{ item.category }}</td>
+              <td>{{ '%.2f'|format(item.amount) }} {{ item.wallet.currency if item.wallet else base_currency }}</td>
+              <td>{{ item.frequency|replace('_', ' ')|title }}</td>
+              <td>{{ item.next_run.strftime('%d.%m.%Y %H:%M') }}</td>
+              <td>
+                <span class="badge {% if item.is_active %}bg-success{% else %}bg-secondary{% endif %}">{{ 'Aktif' if item.is_active else 'Pasif' }}</span>
+              </td>
+              <td class="text-end">
+                <div class="btn-group btn-group-sm">
+                  <button class="btn btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#recurringEditModal{{ item.id }}">Düzenle</button>
+                  <form method="POST" action="{{ url_for('main.tekrarlayan_toggle', item_id=item.id) }}">
+                    <button class="btn btn-outline-warning">Durum</button>
+                  </form>
+                  <form method="POST" action="{{ url_for('main.tekrarlayan_delete', item_id=item.id) }}" onsubmit="return confirm('Planı silmek istediğinize emin misiniz?');">
+                    <button class="btn btn-outline-danger">Sil</button>
+                  </form>
+                </div>
+              </td>
+            </tr>
+            {% else %}
+            <tr>
+              <td colspan="6" class="text-center text-muted py-4">Henüz planlanmış işlem yok.</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+
+{% for item in items %}
+<div class="modal fade" id="recurringEditModal{{ item.id }}" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog">
+    <form class="modal-content" method="POST" action="{{ url_for('main.tekrarlayan_update', item_id=item.id) }}">
+      <div class="modal-header">
+        <h5 class="modal-title">Planı Güncelle</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+      </div>
+      <div class="modal-body">
+        <div class="row g-3">
+          <div class="col-md-6">
+            <label class="form-label">Tür</label>
+            <select name="type" class="form-select" required>
+              <option value="Gelir" {% if item.type == 'Gelir' %}selected{% endif %}>Gelir</option>
+              <option value="Gider" {% if item.type == 'Gider' %}selected{% endif %}>Gider</option>
+            </select>
+          </div>
+          <div class="col-md-6">
+            <label class="form-label">Kategori</label>
+            <input type="text" name="category" class="form-control" value="{{ item.category }}" required>
+          </div>
+          <div class="col-md-6">
+            <label class="form-label">Tutar</label>
+            <input type="number" step="0.01" name="amount" class="form-control" value="{{ '%.2f'|format(item.amount) }}" required>
+          </div>
+          <div class="col-md-6">
+            <label class="form-label">Cüzdan</label>
+            <select name="wallet_id" class="form-select">
+              <option value="">Seçilmedi</option>
+              {% for wallet in wallets %}
+              <option value="{{ wallet.id }}" {% if item.wallet_id == wallet.id %}selected{% endif %}>{{ wallet.name }}</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div class="col-md-6">
+            <label class="form-label">Sonraki Tarih</label>
+            <input type="datetime-local" name="next_run" class="form-control" value="{{ item.next_run.strftime('%Y-%m-%dT%H:%M') }}">
+          </div>
+          <div class="col-md-6">
+            <label class="form-label">Bitiş</label>
+            <input type="datetime-local" name="end_date" class="form-control" value="{{ item.end_date.strftime('%Y-%m-%dT%H:%M') if item.end_date else '' }}">
+          </div>
+          <div class="col-12">
+            <label class="form-label">Sıklık</label>
+            <select name="frequency" class="form-select" required>
+              <option value="gunluk" {% if item.frequency == 'gunluk' %}selected{% endif %}>Günlük</option>
+              <option value="haftalik" {% if item.frequency == 'haftalik' %}selected{% endif %}>Haftalık</option>
+              <option value="iki_haftalik" {% if item.frequency == 'iki_haftalik' %}selected{% endif %}>İki Haftada Bir</option>
+              <option value="aylik" {% if item.frequency == 'aylik' %}selected{% endif %}>Aylık</option>
+              <option value="yillik" {% if item.frequency == 'yillik' %}selected{% endif %}>Yıllık</option>
+            </select>
+          </div>
+          <div class="col-12">
+            <label class="form-label">Not</label>
+            <textarea name="note" class="form-control" rows="2">{{ item.note }}</textarea>
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-primary">Güncelle</button>
+        <button type="button" class="btn btn-light" data-bs-dismiss="modal">Vazgeç</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endfor %}
+{% endblock %}
