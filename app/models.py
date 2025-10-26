@@ -59,6 +59,9 @@ class GoalTransfer(db.Model):
     amount = db.Column(db.Float, nullable=False)
     date = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
     note = db.Column(db.String(255))
+    wallet_id = db.Column(db.Integer, db.ForeignKey('wallet.id'))
+
+    wallet = db.relationship('Wallet', lazy=True)
 
 # === Silinen Hedef Arşivi ===
 class GoalArchive(db.Model):
