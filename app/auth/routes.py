@@ -1,10 +1,10 @@
-from flask import Blueprint, render_template, request, redirect, url_for, flash
+from flask import render_template, request, redirect, url_for, flash
 from flask_login import login_user, logout_user, login_required, current_user
 from app.models import User
 from app import db
 from urllib.parse import urlparse
 
-auth_bp = Blueprint('auth', __name__)
+from . import auth_bp
 
 # === Kayıt ===
 @auth_bp.route('/register', methods=['GET', 'POST'])
