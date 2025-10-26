@@ -1,8 +1,10 @@
 from flask import Blueprint, render_template, request, redirect, url_for, jsonify, Response, flash
-from datetime import datetime
+from datetime import datetime, timedelta
 from flask_login import login_required, current_user
 from io import StringIO
 import csv
+from collections import defaultdict
+from typing import Dict, Iterable, List, Tuple
 from app import db
 from app.models import (
     Transaction,
@@ -10,13 +12,255 @@ from app.models import (
     Goal,
     GoalTransfer,
     GoalArchive,
+    GoalRule,
     InvestmentAsset,
     InvestmentPosition,
     InvestmentTransaction,
     InvestmentPrice,
+    PortfolioSnapshot,
+    RecurringTransaction,
+    CategoryBudget,
+    ExchangeRate,
+    UserPreference,
 )
 
 main = Blueprint('main', __name__)
+
+
+def _adjust_wallet_balance(wallet: Wallet | None, transaction_type: str, amount: float, direction: int = 1) -> None:
+    if not wallet:
+        return
+    sign = 1 if transaction_type == 'Gelir' else -1
+    wallet.balance = (wallet.balance or 0) + direction * sign * amount
+
+
+def _adjust_wallet_for_investment_transaction(wallet: Wallet | None, transaction: InvestmentTransaction, direction: int = 1) -> None:
+    if not wallet:
+        return
+    if transaction.action == 'BUY':
+        wallet.balance = (wallet.balance or 0) - direction * transaction.total_amount
+    else:
+        wallet.balance = (wallet.balance or 0) + direction * transaction.total_amount
+
+
+def _recalculate_position(position: InvestmentPosition | None) -> None:
+    if not position:
+        return
+
+    transactions = (InvestmentTransaction.query
+                    .filter_by(position_id=position.id)
+                    .order_by(InvestmentTransaction.executed_at.asc(), InvestmentTransaction.id.asc())
+                    .all())
+
+    quantity = 0.0
+    total_cost = 0.0
+    average_price = 0.0
+
+    for tx in transactions:
+        if tx.action == 'BUY':
+            total_cost += tx.quantity * tx.price
+            quantity += tx.quantity
+            average_price = total_cost / quantity if quantity else 0.0
+        else:
+            sell_qty = min(tx.quantity, quantity)
+            if sell_qty <= 0:
+                continue
+            total_cost -= average_price * sell_qty
+            quantity -= sell_qty
+            if quantity <= 0:
+                quantity = 0.0
+                total_cost = 0.0
+                average_price = 0.0
+            else:
+                average_price = total_cost / quantity if quantity else 0.0
+
+    position.quantity = quantity
+    position.average_price = average_price
+
+
+def _get_user_preference():
+    pref = UserPreference.query.filter_by(user_id=current_user.id).first()
+    if not pref:
+        pref = UserPreference(user_id=current_user.id)
+        db.session.add(pref)
+        db.session.commit()
+    return pref
+
+
+def _get_rate_map() -> Dict[Tuple[str, str], float]:
+    rate_map: Dict[Tuple[str, str], float] = {}
+    for rate in ExchangeRate.query.all():
+        rate_map[(rate.base_currency.upper(), rate.quote_currency.upper())] = rate.rate
+    return rate_map
+
+
+def _convert_currency(amount: float, from_currency: str, to_currency: str, rates: Dict[Tuple[str, str], float] | None = None) -> float:
+    if amount is None:
+        return 0.0
+    from_code = (from_currency or 'TRY').upper()
+    to_code = (to_currency or 'TRY').upper()
+    if from_code == to_code:
+        return amount
+    rates = rates or _get_rate_map()
+    direct = rates.get((from_code, to_code))
+    if direct:
+        return amount * direct
+    inverse = rates.get((to_code, from_code))
+    if inverse:
+        return amount / inverse
+    return amount
+
+
+def _apply_goal_rules(transaction: Transaction) -> None:
+    if transaction.type != 'Gelir':
+        return
+    rules = GoalRule.query.filter_by(user_id=current_user.id, is_active=True).all()
+    for rule in rules:
+        goal = rule.goal
+        if not goal:
+            continue
+        if rule.source_type and rule.source_type != transaction.type:
+            continue
+        amount = transaction.amount * (rule.percentage / 100.0)
+        if amount <= 0:
+            continue
+        goal.current_amount = (goal.current_amount or 0) + amount
+        transfer = GoalTransfer(
+            goal_id=goal.id,
+            amount=amount,
+            note=rule.note or f"Otomatik aktarım - işlem #{transaction.id}"
+        )
+        db.session.add(transfer)
+
+        target_wallet = rule.wallet
+        source_wallet = transaction.wallet
+        if target_wallet:
+            target_wallet.balance = (target_wallet.balance or 0) + amount
+            if source_wallet and source_wallet.id != target_wallet.id:
+                source_wallet.balance = (source_wallet.balance or 0) - amount
+        elif source_wallet:
+            source_wallet.balance = (source_wallet.balance or 0) - amount
+
+
+def _generate_recurring_transactions() -> None:
+    now = datetime.utcnow()
+    recurring_items = (RecurringTransaction.query
+                       .filter_by(user_id=current_user.id, is_active=True)
+                       .all())
+    for item in recurring_items:
+        while item.is_active and item.next_run and item.next_run <= now:
+            wallet = item.wallet
+            transaction = Transaction(
+                user_id=current_user.id,
+                wallet_id=wallet.id if wallet else None,
+                type=item.type,
+                category=item.category,
+                amount=item.amount,
+                note=f"{item.note or 'Otomatik işlem'} (Tekrarlayan)"
+            )
+            db.session.add(transaction)
+            _adjust_wallet_balance(wallet, transaction.type, transaction.amount, direction=1)
+            db.session.flush()
+            _apply_goal_rules(transaction)
+            item.last_generated = datetime.utcnow()
+            item.schedule_next()
+    db.session.commit()
+
+
+def _calculate_budget_usage(transactions: Iterable[Transaction], budgets: Iterable[CategoryBudget], base_currency: str) -> List[dict]:
+    rates = _get_rate_map()
+    now = datetime.utcnow()
+    result = []
+    transactions = list(transactions)
+
+    for budget in budgets:
+        if not budget.is_active:
+            continue
+
+        if budget.period == 'haftalik':
+            period_start = now - timedelta(days=7)
+        elif budget.period == 'yillik':
+            period_start = datetime(now.year, 1, 1)
+        else:  # aylik varsayılan
+            period_start = datetime(now.year, now.month, 1)
+
+        spent = 0.0
+        for t in transactions:
+            if t.type != 'Gider' or t.category != budget.category:
+                continue
+            if t.date < period_start:
+                continue
+            currency = t.wallet.currency if t.wallet else base_currency
+            spent += _convert_currency(t.amount, currency, base_currency, rates)
+
+        converted_limit = _convert_currency(budget.limit_amount, budget.currency, base_currency, rates)
+        ratio = spent / converted_limit if converted_limit else 0
+        result.append({
+            'model': budget,
+            'spent': spent,
+            'converted_limit': converted_limit,
+            'ratio': ratio,
+            'warning': ratio >= budget.warning_threshold,
+            'over': spent > converted_limit,
+        })
+    return sorted(result, key=lambda x: x['ratio'], reverse=True)
+
+
+def _build_portfolio_metrics(base_currency: str, *, store_snapshot: bool = True) -> dict:
+    rates = _get_rate_map()
+    positions = InvestmentPosition.query.filter_by(user_id=current_user.id).all()
+    total_cost = 0.0
+    total_value = 0.0
+    per_asset: List[dict] = []
+    for position in positions:
+        asset = position.asset
+        if not asset:
+            continue
+        latest_price = asset.latest_price_value() or 0.0
+        cost_local = position.quantity * position.average_price
+        value_local = position.quantity * latest_price
+        cost_base = _convert_currency(cost_local, asset.currency, base_currency, rates)
+        value_base = _convert_currency(value_local, asset.currency, base_currency, rates)
+        total_cost += cost_base
+        total_value += value_base
+        per_asset.append({
+            'asset': asset,
+            'position': position,
+            'latest_price': latest_price,
+            'value_base': value_base,
+            'cost_base': cost_base,
+            'pnl': value_base - cost_base,
+        })
+
+    if store_snapshot:
+        last_snapshot = (PortfolioSnapshot.query
+                         .filter_by(user_id=current_user.id)
+                         .order_by(PortfolioSnapshot.created_at.desc())
+                         .first())
+
+        should_store = (
+            last_snapshot is None
+            or abs(last_snapshot.total_value - total_value) > 1
+            or (datetime.utcnow() - last_snapshot.created_at) > timedelta(hours=6)
+        )
+
+        if should_store:
+            snapshot = PortfolioSnapshot(
+                user_id=current_user.id,
+                total_cost=total_cost,
+                total_value=total_value,
+                unrealized_gain=total_value - total_cost,
+                base_currency=base_currency
+            )
+            db.session.add(snapshot)
+            db.session.commit()
+
+    return {
+        'total_cost': total_cost,
+        'total_value': total_value,
+        'unrealized_gain': total_value - total_cost,
+        'per_asset': per_asset,
+    }
 
 @main.app_context_processor
 def inject_now():
@@ -26,12 +270,25 @@ def inject_now():
 @main.route('/')
 @login_required
 def index():
+    _generate_recurring_transactions()
+    pref = _get_user_preference()
+    base_currency = pref.base_currency
+
     transactions = (Transaction.query
                     .filter_by(user_id=current_user.id)
                     .order_by(Transaction.date.desc())
                     .all())
-    total_income = sum(t.amount for t in transactions if t.type == 'Gelir')
-    total_expense = sum(t.amount for t in transactions if t.type == 'Gider')
+
+    rates = _get_rate_map()
+    total_income = 0.0
+    total_expense = 0.0
+    for t in transactions:
+        wallet_currency = t.wallet.currency if t.wallet else base_currency
+        amount_base = _convert_currency(t.amount, wallet_currency, base_currency, rates)
+        if t.type == 'Gelir':
+            total_income += amount_base
+        else:
+            total_expense += amount_base
     balance = total_income - total_expense
     goals = (Goal.query
              .filter_by(user_id=current_user.id)
@@ -39,14 +296,16 @@ def index():
              .all())
     wallets = Wallet.query.filter_by(user_id=current_user.id).all()
 
-    investment_positions = InvestmentPosition.query.filter_by(user_id=current_user.id).all()
-    total_investment_cost = sum(p.quantity * p.average_price for p in investment_positions)
-    total_investment_value = 0.0
-    for p in investment_positions:
-        asset = p.asset
-        latest_price = asset.latest_price_value() if asset else None
-        total_investment_value += (latest_price or 0.0) * p.quantity
-    total_investment_gain = total_investment_value - total_investment_cost
+    investment_metrics = _build_portfolio_metrics(base_currency)
+
+    active_budgets = CategoryBudget.query.filter_by(user_id=current_user.id).all()
+    budget_usage = _calculate_budget_usage(transactions, active_budgets, base_currency)
+
+    recurring = (RecurringTransaction.query
+                 .filter_by(user_id=current_user.id)
+                 .order_by(RecurringTransaction.next_run.asc())
+                 .limit(5)
+                 .all())
 
     return render_template('index.html',
                            transactions=transactions,
@@ -55,15 +314,17 @@ def index():
                            balance=balance,
                            goals=goals,
                            wallets=wallets,
-                           total_investment_value=total_investment_value,
-                           total_investment_cost=total_investment_cost,
-                           total_investment_gain=total_investment_gain)
+                           base_currency=base_currency,
+                           budget_usage=budget_usage,
+                           recurring=recurring,
+                           investment_metrics=investment_metrics)
 
 
 # === Yatırım Yönetimi ===
 @main.route('/yatirimlar', methods=['GET', 'POST'])
 @login_required
 def yatirimlar():
+    pref = _get_user_preference()
     wallets = Wallet.query.filter_by(user_id=current_user.id).all()
     assets = (InvestmentAsset.query
               .filter_by(user_id=current_user.id)
@@ -193,36 +454,188 @@ def yatirimlar():
                  .order_by(InvestmentPosition.created_at.desc())
                  .all())
 
+    investment_transactions = (InvestmentTransaction.query
+                               .filter_by(user_id=current_user.id)
+                               .order_by(InvestmentTransaction.executed_at.desc(), InvestmentTransaction.id.desc())
+                               .all())
+
     position_rows = []
     total_cost = 0.0
     total_value = 0.0
+    rates = _get_rate_map()
     for position in positions:
         asset = position.asset
         latest_price = asset.latest_price_value() if asset else None
         market_value = (latest_price or 0.0) * position.quantity
         cost = position.quantity * position.average_price
-        total_cost += cost
-        total_value += market_value
+        cost_base = _convert_currency(cost, asset.currency if asset else 'TRY', pref.base_currency, rates)
+        value_base = _convert_currency(market_value, asset.currency if asset else 'TRY', pref.base_currency, rates)
+        total_cost += cost_base
+        total_value += value_base
         position_rows.append({
             'position': position,
             'asset': asset,
             'latest_price': latest_price,
             'market_value': market_value,
             'cost': cost,
-            'pnl': market_value - cost
+            'pnl': market_value - cost,
+            'market_value_base': value_base,
+            'cost_base': cost_base,
+            'pnl_base': value_base - cost_base
         })
 
     total_gain = total_value - total_cost
+
+    metrics = _build_portfolio_metrics(pref.base_currency, store_snapshot=False)
 
     return render_template(
         'yatirimlar.html',
         assets=assets,
         wallets=wallets,
         positions=position_rows,
+        raw_positions=positions,
+        investment_transactions=investment_transactions,
         total_value=total_value,
         total_cost=total_cost,
-        total_gain=total_gain
+        total_gain=total_gain,
+        base_currency=pref.base_currency,
+        metrics=metrics
     )
+
+
+@main.route('/yatirim/varlik/<int:asset_id>/update', methods=['POST'])
+@login_required
+def yatirim_varlik_guncelle(asset_id: int):
+    asset = InvestmentAsset.query.filter_by(id=asset_id, user_id=current_user.id).first_or_404()
+    asset.symbol = request.form['symbol'].upper().strip()
+    asset.name = request.form['name'].strip()
+    asset.category = request.form.get('category', '').strip() or None
+    asset.currency = request.form.get('currency', asset.currency).strip() or asset.currency
+    db.session.commit()
+    flash('Varlık güncellendi.', 'success')
+    return redirect(url_for('main.yatirimlar'))
+
+
+@main.route('/yatirim/varlik/<int:asset_id>/delete', methods=['POST'])
+@login_required
+def yatirim_varlik_sil(asset_id: int):
+    asset = InvestmentAsset.query.filter_by(id=asset_id, user_id=current_user.id).first_or_404()
+
+    for position in list(asset.positions):
+        wallet = position.wallet
+        for tx in list(position.transactions):
+            _adjust_wallet_for_investment_transaction(wallet, tx, direction=-1)
+        db.session.delete(position)
+
+    db.session.delete(asset)
+    db.session.commit()
+    flash('Varlık silindi.', 'info')
+    return redirect(url_for('main.yatirimlar'))
+
+
+@main.route('/yatirim/pozisyon/<int:position_id>/update', methods=['POST'])
+@login_required
+def yatirim_pozisyon_guncelle(position_id: int):
+    position = InvestmentPosition.query.filter_by(id=position_id, user_id=current_user.id).first_or_404()
+
+    new_asset_id = int(request.form['asset_id'])
+    new_quantity = float(request.form['quantity'])
+    new_average_price = float(request.form['average_price'])
+    new_wallet_id = request.form.get('wallet_id')
+
+    new_asset = InvestmentAsset.query.filter_by(id=new_asset_id, user_id=current_user.id).first_or_404()
+
+    old_wallet = position.wallet
+    new_wallet = None
+    if new_wallet_id:
+        new_wallet = Wallet.query.filter_by(id=int(new_wallet_id), user_id=current_user.id).first_or_404()
+
+    if old_wallet != new_wallet:
+        for tx in position.transactions:
+            _adjust_wallet_for_investment_transaction(old_wallet, tx, direction=-1)
+            _adjust_wallet_for_investment_transaction(new_wallet, tx, direction=1)
+
+    position.asset = new_asset
+    position.quantity = new_quantity
+    position.average_price = new_average_price
+    position.wallet = new_wallet
+
+    db.session.commit()
+    flash('Pozisyon güncellendi.', 'success')
+    return redirect(url_for('main.yatirimlar'))
+
+
+@main.route('/yatirim/pozisyon/<int:position_id>/delete', methods=['POST'])
+@login_required
+def yatirim_pozisyon_sil(position_id: int):
+    position = InvestmentPosition.query.filter_by(id=position_id, user_id=current_user.id).first_or_404()
+    wallet = position.wallet
+    for tx in list(position.transactions):
+        _adjust_wallet_for_investment_transaction(wallet, tx, direction=-1)
+    db.session.delete(position)
+    db.session.commit()
+    flash('Pozisyon silindi.', 'info')
+    return redirect(url_for('main.yatirimlar'))
+
+
+@main.route('/yatirim/islem/<int:transaction_id>/update', methods=['POST'])
+@login_required
+def yatirim_islem_guncelle(transaction_id: int):
+    investment_transaction = (InvestmentTransaction.query
+                               .filter_by(id=transaction_id, user_id=current_user.id)
+                               .first_or_404())
+
+    old_position = investment_transaction.position
+    old_wallet = old_position.wallet if old_position else None
+    _adjust_wallet_for_investment_transaction(old_wallet, investment_transaction, direction=-1)
+
+    new_position_id = int(request.form['position_id'])
+    new_action = request.form['action']
+    new_quantity = float(request.form['quantity'])
+    new_price = float(request.form['price'])
+    executed_at_str = request.form.get('executed_at')
+    new_note = request.form.get('note', '').strip() or None
+
+    new_position = InvestmentPosition.query.filter_by(id=new_position_id, user_id=current_user.id).first_or_404()
+
+    investment_transaction.position = new_position
+    investment_transaction.action = new_action
+    investment_transaction.quantity = new_quantity
+    investment_transaction.price = new_price
+    investment_transaction.total_amount = new_price * new_quantity
+    if executed_at_str:
+        investment_transaction.executed_at = datetime.strptime(executed_at_str, '%Y-%m-%dT%H:%M')
+    investment_transaction.note = new_note
+
+    new_wallet = new_position.wallet
+    _adjust_wallet_for_investment_transaction(new_wallet, investment_transaction, direction=1)
+
+    db.session.flush()
+    _recalculate_position(old_position)
+    if new_position.id != (old_position.id if old_position else None):
+        _recalculate_position(new_position)
+    db.session.commit()
+    flash('Yatırım işlemi güncellendi.', 'success')
+    return redirect(url_for('main.yatirimlar'))
+
+
+@main.route('/yatirim/islem/<int:transaction_id>/delete', methods=['POST'])
+@login_required
+def yatirim_islem_sil(transaction_id: int):
+    investment_transaction = (InvestmentTransaction.query
+                               .filter_by(id=transaction_id, user_id=current_user.id)
+                               .first_or_404())
+
+    position = investment_transaction.position
+    wallet = position.wallet if position else None
+    _adjust_wallet_for_investment_transaction(wallet, investment_transaction, direction=-1)
+
+    db.session.delete(investment_transaction)
+    db.session.flush()
+    _recalculate_position(position)
+    db.session.commit()
+    flash('Yatırım işlemi silindi.', 'info')
+    return redirect(url_for('main.yatirimlar'))
 
 # === Grafikler ===
 @main.route('/grafikler')
@@ -290,10 +703,141 @@ def ekle():
                     w.balance = (w.balance or 0) + amount
                 else:
                     w.balance = (w.balance or 0) - amount
-
+        db.session.flush()
+        _apply_goal_rules(new_transaction)
         db.session.commit()
         return redirect(url_for('main.index'))
     return render_template('ekle.html', wallets=wallets)
+
+
+@main.route('/tekrarlayan', methods=['GET', 'POST'])
+@login_required
+def tekrarlayan():
+    pref = _get_user_preference()
+    wallets = Wallet.query.filter_by(user_id=current_user.id).all()
+    if request.method == 'POST':
+        next_run_str = request.form.get('next_run')
+        next_run = datetime.strptime(next_run_str, '%Y-%m-%dT%H:%M') if next_run_str else datetime.utcnow()
+        end_date_str = request.form.get('end_date')
+        end_date = datetime.strptime(end_date_str, '%Y-%m-%dT%H:%M') if end_date_str else None
+        recurring = RecurringTransaction(
+            user_id=current_user.id,
+            wallet_id=int(request.form['wallet_id']) if request.form.get('wallet_id') else None,
+            type=request.form['type'],
+            category=request.form['category'],
+            amount=float(request.form['amount']),
+            frequency=request.form['frequency'],
+            next_run=next_run,
+            end_date=end_date,
+            note=request.form.get('note', '')
+        )
+        db.session.add(recurring)
+        db.session.commit()
+        flash('Tekrarlayan işlem kaydedildi.', 'success')
+        return redirect(url_for('main.tekrarlayan'))
+
+    items = (RecurringTransaction.query
+             .filter_by(user_id=current_user.id)
+             .order_by(RecurringTransaction.next_run.asc())
+             .all())
+    return render_template('tekrarlayan.html', wallets=wallets, items=items, base_currency=pref.base_currency)
+
+
+@main.route('/tekrarlayan/<int:item_id>/update', methods=['POST'])
+@login_required
+def tekrarlayan_update(item_id: int):
+    item = (RecurringTransaction.query
+            .filter_by(id=item_id, user_id=current_user.id)
+            .first_or_404())
+    next_run_str = request.form.get('next_run')
+    end_date_str = request.form.get('end_date')
+    item.type = request.form['type']
+    item.category = request.form['category']
+    item.amount = float(request.form['amount'])
+    item.frequency = request.form['frequency']
+    item.wallet_id = int(request.form['wallet_id']) if request.form.get('wallet_id') else None
+    item.note = request.form.get('note', '')
+    item.next_run = datetime.strptime(next_run_str, '%Y-%m-%dT%H:%M') if next_run_str else item.next_run
+    item.end_date = datetime.strptime(end_date_str, '%Y-%m-%dT%H:%M') if end_date_str else None
+    db.session.commit()
+    flash('Tekrarlayan işlem güncellendi.', 'success')
+    return redirect(url_for('main.tekrarlayan'))
+
+
+@main.route('/tekrarlayan/<int:item_id>/toggle', methods=['POST'])
+@login_required
+def tekrarlayan_toggle(item_id: int):
+    item = (RecurringTransaction.query
+            .filter_by(id=item_id, user_id=current_user.id)
+            .first_or_404())
+    item.is_active = not item.is_active
+    db.session.commit()
+    flash('Tekrarlayan işlem durumu güncellendi.', 'info')
+    return redirect(url_for('main.tekrarlayan'))
+
+
+@main.route('/tekrarlayan/<int:item_id>/delete', methods=['POST'])
+@login_required
+def tekrarlayan_delete(item_id: int):
+    item = (RecurringTransaction.query
+            .filter_by(id=item_id, user_id=current_user.id)
+            .first_or_404())
+    db.session.delete(item)
+    db.session.commit()
+    flash('Tekrarlayan işlem silindi.', 'warning')
+    return redirect(url_for('main.tekrarlayan'))
+
+
+@main.route('/transaction/<int:transaction_id>/update', methods=['POST'])
+@login_required
+def transaction_update(transaction_id: int):
+    transaction = (Transaction.query
+                   .filter_by(id=transaction_id, user_id=current_user.id)
+                   .first_or_404())
+
+    old_wallet = transaction.wallet
+    _adjust_wallet_balance(old_wallet, transaction.type, transaction.amount, direction=-1)
+
+    new_type = request.form['type']
+    new_category = request.form['category']
+    new_amount = float(request.form['amount'])
+    new_date_str = request.form.get('date')
+    new_note = request.form.get('note', '')
+    new_wallet_id = request.form.get('wallet_id')
+
+    transaction.type = new_type
+    transaction.category = new_category
+    transaction.amount = new_amount
+    transaction.note = new_note
+
+    if new_date_str:
+        transaction.date = datetime.strptime(new_date_str, '%Y-%m-%dT%H:%M')
+
+    if new_wallet_id:
+        transaction.wallet = (Wallet.query
+                              .filter_by(id=int(new_wallet_id), user_id=current_user.id)
+                              .first_or_404())
+    else:
+        transaction.wallet = None
+
+    _adjust_wallet_balance(transaction.wallet, transaction.type, transaction.amount, direction=1)
+    db.session.commit()
+    flash('Kayıt güncellendi.', 'success')
+    return redirect(url_for('main.index'))
+
+
+@main.route('/transaction/<int:transaction_id>/delete', methods=['POST'])
+@login_required
+def transaction_delete(transaction_id: int):
+    transaction = (Transaction.query
+                   .filter_by(id=transaction_id, user_id=current_user.id)
+                   .first_or_404())
+
+    _adjust_wallet_balance(transaction.wallet, transaction.type, transaction.amount, direction=-1)
+    db.session.delete(transaction)
+    db.session.commit()
+    flash('Kayıt silindi.', 'info')
+    return redirect(url_for('main.index'))
 
 # === Hedef İşlemleri ===
 @main.route('/hedef', methods=['GET', 'POST'])
@@ -308,7 +852,54 @@ def hedef():
         db.session.add(new_goal)
         db.session.commit()
         return redirect(url_for('main.index'))
-    return render_template('hedef.html')
+    rules = GoalRule.query.filter_by(user_id=current_user.id).all()
+    wallets = Wallet.query.filter_by(user_id=current_user.id).all()
+    goals = Goal.query.filter_by(user_id=current_user.id).all()
+    return render_template('hedef.html', rules=rules, wallets=wallets, goals=goals)
+
+
+@main.route('/hedef/kural', methods=['POST'])
+@login_required
+def hedef_kural_ekle():
+    goal_id = int(request.form['goal_id'])
+    percentage = float(request.form['percentage'])
+    wallet_id = request.form.get('wallet_id')
+    rule = GoalRule(
+        user_id=current_user.id,
+        goal_id=goal_id,
+        percentage=percentage,
+        source_type=request.form.get('source_type', 'Gelir'),
+        wallet_id=int(wallet_id) if wallet_id else None,
+        note=request.form.get('note', '')
+    )
+    db.session.add(rule)
+    db.session.commit()
+    flash('Otomatik hedef kuralı eklendi.', 'success')
+    return redirect(url_for('main.hedef'))
+
+
+@main.route('/hedef/kural/<int:rule_id>/toggle', methods=['POST'])
+@login_required
+def hedef_kural_toggle(rule_id: int):
+    rule = (GoalRule.query
+            .filter_by(id=rule_id, user_id=current_user.id)
+            .first_or_404())
+    rule.is_active = not rule.is_active
+    db.session.commit()
+    flash('Kural durumu güncellendi.', 'info')
+    return redirect(url_for('main.hedef'))
+
+
+@main.route('/hedef/kural/<int:rule_id>/delete', methods=['POST'])
+@login_required
+def hedef_kural_sil(rule_id: int):
+    rule = (GoalRule.query
+            .filter_by(id=rule_id, user_id=current_user.id)
+            .first_or_404())
+    db.session.delete(rule)
+    db.session.commit()
+    flash('Kural kaldırıldı.', 'warning')
+    return redirect(url_for('main.hedef'))
 
 @main.route('/hedef/duzenle/<int:goal_id>', methods=['GET', 'POST'])
 @login_required
@@ -410,6 +1001,68 @@ def filtre():
         results = sorgu.order_by(Transaction.date.desc()).all()
     return render_template('filtre.html', results=results)
 
+
+# === Bütçe Limitleri ===
+@main.route('/butceler', methods=['GET', 'POST'])
+@login_required
+def butceler():
+    pref = _get_user_preference()
+    if request.method == 'POST':
+        budget = CategoryBudget(
+            user_id=current_user.id,
+            category=request.form['category'],
+            period=request.form.get('period', 'aylik'),
+            limit_amount=float(request.form['limit_amount']),
+            currency=request.form.get('currency', pref.base_currency),
+            warning_threshold=float(request.form.get('warning_threshold', 0.8))
+        )
+        db.session.add(budget)
+        db.session.commit()
+        flash('Bütçe limiti eklendi.', 'success')
+        return redirect(url_for('main.butceler'))
+
+    budgets = (CategoryBudget.query
+               .filter_by(user_id=current_user.id)
+               .order_by(CategoryBudget.category.asc())
+               .all())
+    return render_template('butceler.html', budgets=budgets, base_currency=pref.base_currency)
+
+
+@main.route('/butceler/<int:budget_id>/update', methods=['POST'])
+@login_required
+def butce_guncelle(budget_id: int):
+    budget = (CategoryBudget.query
+              .filter_by(id=budget_id, user_id=current_user.id)
+              .first_or_404())
+    budget.category = request.form['category']
+    budget.period = request.form.get('period', budget.period)
+    limit_value = request.form.get('limit_amount')
+    if limit_value:
+        budget.limit_amount = float(limit_value)
+    currency_value = request.form.get('currency')
+    if currency_value:
+        budget.currency = currency_value
+    threshold_value = request.form.get('warning_threshold')
+    if threshold_value:
+        budget.warning_threshold = float(threshold_value)
+    budget.is_active = bool(request.form.get('is_active'))
+    db.session.commit()
+    flash('Bütçe güncellendi.', 'success')
+    return redirect(url_for('main.butceler'))
+
+
+@main.route('/butceler/<int:budget_id>/delete', methods=['POST'])
+@login_required
+def butce_sil(budget_id: int):
+    budget = (CategoryBudget.query
+              .filter_by(id=budget_id, user_id=current_user.id)
+              .first_or_404())
+    db.session.delete(budget)
+    db.session.commit()
+    flash('Bütçe kaldırıldı.', 'warning')
+    return redirect(url_for('main.butceler'))
+
+
 # === Cüzdanlar (Hesaplar) ===
 @main.route('/cuzdanlar', methods=['GET', 'POST'])
 @login_required
@@ -424,6 +1077,35 @@ def cuzdanlar():
 
     wallets = Wallet.query.filter_by(user_id=current_user.id).all()
     return render_template('cuzdanlar.html', wallets=wallets)
+
+
+@main.route('/cuzdan/<int:wallet_id>/update', methods=['POST'])
+@login_required
+def cuzdan_guncelle(wallet_id: int):
+    wallet = Wallet.query.filter_by(id=wallet_id, user_id=current_user.id).first_or_404()
+    wallet.name = request.form['name']
+    wallet.currency = request.form.get('currency', wallet.currency)
+    balance_value = request.form.get('balance')
+    if balance_value is not None and balance_value != '':
+        wallet.balance = float(balance_value)
+    db.session.commit()
+    flash('Cüzdan güncellendi.', 'success')
+    return redirect(url_for('main.cuzdanlar'))
+
+
+@main.route('/cuzdan/<int:wallet_id>/delete', methods=['POST'])
+@login_required
+def cuzdan_sil(wallet_id: int):
+    wallet = Wallet.query.filter_by(id=wallet_id, user_id=current_user.id).first_or_404()
+
+    positions = InvestmentPosition.query.filter_by(user_id=current_user.id, wallet_id=wallet.id).all()
+    for position in positions:
+        position.wallet_id = None
+
+    db.session.delete(wallet)
+    db.session.commit()
+    flash('Cüzdan silindi.', 'info')
+    return redirect(url_for('main.cuzdanlar'))
 
 # === Hesaplar Arası Transfer ===
 @main.route('/transfer', methods=['GET', 'POST'])
@@ -461,11 +1143,85 @@ def transfer():
         return redirect(url_for('main.cuzdanlar'))
     return render_template('transfer.html', wallets=wallets)
 
+
+# === Ayarlar ve Döviz Kurları ===
+@main.route('/ayarlar', methods=['GET', 'POST'])
+@login_required
+def ayarlar():
+    pref = _get_user_preference()
+    if request.method == 'POST':
+        pref.base_currency = request.form.get('base_currency', pref.base_currency).upper()
+        pref.timezone = request.form.get('timezone', pref.timezone)
+        db.session.commit()
+        flash('Kullanıcı ayarları güncellendi.', 'success')
+        return redirect(url_for('main.ayarlar'))
+
+    rates = ExchangeRate.query.order_by(ExchangeRate.base_currency.asc(), ExchangeRate.quote_currency.asc()).all()
+    return render_template('ayarlar.html', pref=pref, rates=rates)
+
+
+@main.route('/kur', methods=['POST'])
+@login_required
+def kur_ekle():
+    base = request.form['base_currency'].upper()
+    quote = request.form['quote_currency'].upper()
+    rate_value = float(request.form['rate'])
+    rate = ExchangeRate.query.filter_by(base_currency=base, quote_currency=quote).first()
+    if rate:
+        rate.rate = rate_value
+        rate.fetched_at = datetime.utcnow()
+    else:
+        rate = ExchangeRate(base_currency=base, quote_currency=quote, rate=rate_value)
+        db.session.add(rate)
+    db.session.commit()
+    flash('Döviz kuru kaydedildi.', 'success')
+    return redirect(url_for('main.ayarlar'))
+
+
+@main.route('/kur/<int:rate_id>/delete', methods=['POST'])
+@login_required
+def kur_sil(rate_id: int):
+    rate = ExchangeRate.query.filter_by(id=rate_id).first_or_404()
+    db.session.delete(rate)
+    db.session.commit()
+    flash('Kur kaydı silindi.', 'warning')
+    return redirect(url_for('main.ayarlar'))
+
+
 # === Rapor ve CSV Dışa Aktarma ===
 @main.route('/rapor')
 @login_required
 def rapor():
-    return render_template('rapor.html')
+    pref = _get_user_preference()
+    transactions = Transaction.query.filter_by(user_id=current_user.id).order_by(Transaction.date.asc()).all()
+    monthly_summary: Dict[str, Dict[str, float]] = defaultdict(lambda: {'Gelir': 0.0, 'Gider': 0.0})
+    rates = _get_rate_map()
+    for t in transactions:
+        month_key = t.date.strftime('%Y-%m')
+        currency = t.wallet.currency if t.wallet else pref.base_currency
+        amount_base = _convert_currency(t.amount, currency, pref.base_currency, rates)
+        monthly_summary[month_key][t.type] += amount_base
+
+    recent_snapshots = (PortfolioSnapshot.query
+                        .filter_by(user_id=current_user.id)
+                        .order_by(PortfolioSnapshot.created_at.desc())
+                        .limit(30)
+                        .all())
+
+    budgets = CategoryBudget.query.filter_by(user_id=current_user.id, is_active=True).all()
+    budget_usage = _calculate_budget_usage(transactions, budgets, pref.base_currency)
+
+    recurring = (RecurringTransaction.query
+                 .filter_by(user_id=current_user.id, is_active=True)
+                 .order_by(RecurringTransaction.next_run.asc())
+                 .all())
+
+    return render_template('rapor.html',
+                           monthly_summary=monthly_summary,
+                           snapshots=list(reversed(recent_snapshots)),
+                           budget_usage=budget_usage,
+                           base_currency=pref.base_currency,
+                           recurring=recurring)
 
 def _csv_response(filename, header, rows):
     si = StringIO()

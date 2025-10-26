@@ -1,6 +1,6 @@
 from app import db
 from flask_login import UserMixin
-from datetime import datetime
+from datetime import datetime, timedelta
 from werkzeug.security import generate_password_hash, check_password_hash
 
 # === Kullanıcı ===
@@ -59,6 +59,25 @@ class GoalTransfer(db.Model):
     amount = db.Column(db.Float, nullable=False)
     date = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
     note = db.Column(db.String(255))
+
+
+class GoalRule(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey('user.id'), nullable=False)
+    goal_id = db.Column(db.Integer, db.ForeignKey('goal.id'), nullable=False)
+    source_type = db.Column(db.String(10), default='Gelir', nullable=False)
+    percentage = db.Column(db.Float, nullable=False)
+    wallet_id = db.Column(db.Integer, db.ForeignKey('wallet.id'))
+    note = db.Column(db.String(255))
+    is_active = db.Column(db.Boolean, default=True, nullable=False)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
+
+    goal = db.relationship('Goal', lazy=True)
+    wallet = db.relationship('Wallet', lazy=True)
+
+    __table_args__ = (
+        db.CheckConstraint('percentage >= 0 and percentage <= 100', name='ck_goal_rule_percentage'),
+    )
 
 # === Silinen Hedef Arşivi ===
 class GoalArchive(db.Model):
@@ -141,3 +160,96 @@ class InvestmentPrice(db.Model):
     price = db.Column(db.Float, nullable=False)
     source = db.Column(db.String(120))
     recorded_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
+
+
+class PortfolioSnapshot(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey('user.id'), nullable=False)
+    total_cost = db.Column(db.Float, nullable=False)
+    total_value = db.Column(db.Float, nullable=False)
+    realized_gain = db.Column(db.Float, default=0.0, nullable=False)
+    unrealized_gain = db.Column(db.Float, default=0.0, nullable=False)
+    base_currency = db.Column(db.String(10), default='TRY', nullable=False)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
+
+
+class RecurringTransaction(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey('user.id'), nullable=False)
+    wallet_id = db.Column(db.Integer, db.ForeignKey('wallet.id'))
+    type = db.Column(db.String(10), nullable=False)
+    category = db.Column(db.String(50), nullable=False)
+    amount = db.Column(db.Float, nullable=False)
+    frequency = db.Column(db.String(20), nullable=False)
+    next_run = db.Column(db.DateTime, nullable=False)
+    end_date = db.Column(db.DateTime)
+    note = db.Column(db.String(255))
+    is_active = db.Column(db.Boolean, default=True, nullable=False)
+    last_generated = db.Column(db.DateTime)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
+
+    wallet = db.relationship('Wallet', lazy=True)
+
+    def schedule_next(self):
+        if not self.frequency:
+            return
+        base_date = self.next_run or datetime.utcnow()
+        if self.frequency == 'gunluk':
+            self.next_run = base_date + timedelta(days=1)
+        elif self.frequency == 'haftalik':
+            self.next_run = base_date + timedelta(weeks=1)
+        elif self.frequency == 'iki_haftalik':
+            self.next_run = base_date + timedelta(weeks=2)
+        elif self.frequency == 'aylik':
+            month = base_date.month + 1
+            year = base_date.year + (month - 1) // 12
+            month = ((month - 1) % 12) + 1
+            day = min(base_date.day, 28)
+            self.next_run = base_date.replace(year=year, month=month, day=day)
+        elif self.frequency == 'yillik':
+            try:
+                self.next_run = base_date.replace(year=base_date.year + 1)
+            except ValueError:
+                self.next_run = base_date + timedelta(days=365)
+        else:
+            self.next_run = base_date + timedelta(days=30)
+
+        if self.end_date and self.next_run and self.next_run > self.end_date:
+            self.is_active = False
+
+
+class CategoryBudget(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey('user.id'), nullable=False)
+    category = db.Column(db.String(50), nullable=False)
+    period = db.Column(db.String(20), default='aylik', nullable=False)
+    limit_amount = db.Column(db.Float, nullable=False)
+    currency = db.Column(db.String(10), default='TRY', nullable=False)
+    warning_threshold = db.Column(db.Float, default=0.8, nullable=False)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
+    is_active = db.Column(db.Boolean, default=True, nullable=False)
+
+    __table_args__ = (
+        db.UniqueConstraint('user_id', 'category', 'period', name='uq_budget_user_category_period'),
+    )
+
+
+class ExchangeRate(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    base_currency = db.Column(db.String(10), nullable=False)
+    quote_currency = db.Column(db.String(10), nullable=False)
+    rate = db.Column(db.Float, nullable=False)
+    fetched_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
+
+    __table_args__ = (
+        db.UniqueConstraint('base_currency', 'quote_currency', name='uq_exchange_rate_pair'),
+    )
+
+
+class UserPreference(db.Model):
+    user_id = db.Column(db.Integer, db.ForeignKey('user.id'), primary_key=True)
+    base_currency = db.Column(db.String(10), default='TRY', nullable=False)
+    timezone = db.Column(db.String(64), default='Europe/Istanbul', nullable=False)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
+
+    user = db.relationship('User', backref=db.backref('preference', uselist=False))
