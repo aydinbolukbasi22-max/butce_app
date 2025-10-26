@@ -84,6 +84,7 @@ Eğer bu bağlantıları görmüyorsanız `app/templates/base.html` dosyasının
 
 - **Varsayılan Durum:** Bağlantı kesilmesi yaşamamak için servis çalışanı devre dışı bırakılmıştır. Bu sayede geliştirme sırasında sayfalar anlık olarak yenilenir.
 - **Aktifleştirme:** Çevrimdışı önbellekleme ve ana ekrana ekleme özelliklerini kullanmak isterseniz sunucuyu `ENABLE_PWA=1 python run.py` komutuyla başlatın. Bu değişiklik, `app/templates/base.html` dosyasındaki PWA bileşenlerinin yüklenmesini sağlar.
+- **Devre Dışı Bırakıldığında Temizlik:** PWA kapalıyken (varsayılan durum) tarayıcıda daha önce kayıtlı servis çalışanları otomatik olarak silinir; bu sayede sık bağlantı kopması veya eski önbelleklerin kullanılması engellenir.
 
 ## 6. Geliştirme Önerileri
 - **Makine Öğrenimi Tabanlı Öneriler:** Kullanıcı davranışını analiz ederek birikim hedefleri veya yatırım dağılımı için kişiselleştirilmiş öneriler sunulabilir.

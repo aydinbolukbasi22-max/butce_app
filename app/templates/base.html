@@ -70,5 +70,17 @@ if ('serviceWorker' in navigator){
   });
 }
 </script>
+{% else %}
+<script>
+if ('serviceWorker' in navigator){
+  navigator.serviceWorker.getRegistrations().then(function(registrations){
+    registrations.forEach(function(reg){
+      reg.unregister();
+    });
+  }).catch(function(err){
+    console.warn('Service worker temizleme hatası:', err);
+  });
+}
+</script>
 {% endif %}
 </body></html>
