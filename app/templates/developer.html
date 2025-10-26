@@ -1,0 +1,82 @@
+{% extends "base.html" %}
+{% block content %}
+<h2 class="fw-bold mb-4">Geliştirici API Erişimi</h2>
+<div class="row g-4">
+  <div class="col-lg-5">
+    <div class="card h-100">
+      <div class="card-header">Yeni API Anahtarı</div>
+      <div class="card-body">
+        <form method="POST">
+          <input type="hidden" name="form_type" value="create">
+          <div class="mb-3">
+            <label class="form-label">Anahtar Adı</label>
+            <input type="text" name="name" class="form-control" placeholder="Raporlama Servisi">
+          </div>
+          <div class="text-end">
+            <button class="btn btn-primary">Anahtar Oluştur</button>
+          </div>
+        </form>
+        {% if new_token_value %}
+        <div class="alert alert-warning mt-3">
+          <p class="mb-1">API anahtarınız:</p>
+          <code class="d-block">{{ new_token_value }}</code>
+          <small>Bu anahtar yalnızca bir kez gösterilir. Lütfen güvenli bir yerde saklayın.</small>
+        </div>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+  <div class="col-lg-7">
+    <div class="card h-100">
+      <div class="card-header">Aktif Anahtarlar</div>
+      <div class="table-responsive">
+        <table class="table align-middle mb-0">
+          <thead class="table-light">
+            <tr>
+              <th>Ad</th>
+              <th>Oluşturma</th>
+              <th>Son Kullanım</th>
+              <th>Durum</th>
+              <th class="text-end">İşlem</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for token in tokens %}
+            <tr>
+              <td>{{ token.name }}</td>
+              <td>{{ token.created_at.strftime('%d.%m.%Y %H:%M') }}</td>
+              <td>{{ token.last_used_at.strftime('%d.%m.%Y %H:%M') if token.last_used_at else '—' }}</td>
+              <td>
+                {% if token.is_active %}
+                <span class="badge bg-success">Aktif</span>
+                {% else %}
+                <span class="badge bg-secondary">Pasif</span>
+                {% endif %}
+              </td>
+              <td class="text-end">
+                {% if token.is_active %}
+                <form method="POST" onsubmit="return confirm('Anahtarı pasifleştirmek istediğinize emin misiniz?');">
+                  <input type="hidden" name="form_type" value="revoke">
+                  <input type="hidden" name="token_id" value="{{ token.id }}">
+                  <button class="btn btn-sm btn-outline-danger">Pasifleştir</button>
+                </form>
+                {% endif %}
+              </td>
+            </tr>
+            {% else %}
+            <tr>
+              <td colspan="5" class="text-center text-muted py-4">Kayıtlı API anahtarı bulunmuyor.</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      <div class="card-body border-top">
+        <h6>API Kullanımı</h6>
+        <p class="mb-2"><code>GET /api/v1/summary</code> uç noktası <code>X-API-KEY</code> başlığı veya <code>?api_key=</code> parametresiyle toplam bakiyenizi JSON formatında döndürür.</p>
+        <pre class="bg-light p-3 rounded"><code>curl -H "X-API-KEY: &lt;ANAHTAR&gt;" {{ request.url_root.rstrip('/') }}/api/v1/summary</code></pre>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
