@@ -5,27 +5,94 @@
 <div class="row g-4 mb-4">
   <div class="col-xl-3 col-md-6">
     <div class="card p-3 text-bg-success bg-opacity-75">
-      <h6>Toplam Gelir</h6><h3>{{ total_income }} TL</h3>
+      <h6>Toplam Gelir ({{ base_currency }})</h6>
+      <h3>{{ '%.2f'|format(total_income) }}</h3>
     </div>
   </div>
   <div class="col-xl-3 col-md-6">
     <div class="card p-3 text-bg-danger bg-opacity-75">
-      <h6>Toplam Gider</h6><h3>{{ total_expense }} TL</h3>
+      <h6>Toplam Gider ({{ base_currency }})</h6>
+      <h3>{{ '%.2f'|format(total_expense) }}</h3>
     </div>
   </div>
   <div class="col-xl-3 col-md-6">
     <div class="card p-3 text-bg-info bg-opacity-75">
-      <h6>Kalan Bütçe</h6><h3>{{ balance }} TL</h3>
+      <h6>Kalan Bütçe ({{ base_currency }})</h6>
+      <h3>{{ '%.2f'|format(balance) }}</h3>
     </div>
   </div>
   <div class="col-xl-3 col-md-6">
     <div class="card p-3 text-bg-dark bg-opacity-75">
-      <h6>Portföy Değeri</h6>
-      <h3>{{ '%.2f'|format(total_investment_value) }} TL</h3>
-      <div class="small text-light">Maliyet: {{ '%.2f'|format(total_investment_cost) }} TL</div>
-      <div class="small {% if total_investment_gain >= 0 %}text-success{% else %}text-danger{% endif %}">
-        Kar/Zarar: {{ '%.2f'|format(total_investment_gain) }} TL
+      <h6>Portföy Değeri ({{ base_currency }})</h6>
+      <h3>{{ '%.2f'|format(investment_metrics.total_value) }}</h3>
+      <div class="small text-light">Maliyet: {{ '%.2f'|format(investment_metrics.total_cost) }} {{ base_currency }}</div>
+      <div class="small {% if investment_metrics.unrealized_gain >= 0 %}text-success{% else %}text-danger{% endif %}">
+        Kar/Zarar: {{ '%.2f'|format(investment_metrics.unrealized_gain) }} {{ base_currency }}
       </div>
+    </div>
+  </div>
+</div>
+
+<div class="row g-4 mb-4">
+  <div class="col-xl-6">
+    <div class="card h-100">
+      <div class="card-header d-flex justify-content-between align-items-center">
+        <strong>Bütçe Limitleri</strong>
+        <a class="btn btn-sm btn-outline-primary" href="{{ url_for('main.butceler') }}">Yönet</a>
+      </div>
+      <div class="card-body p-0">
+        <div class="table-responsive">
+          <table class="table mb-0 align-middle">
+            <thead class="table-light">
+              <tr>
+                <th>Kategori</th>
+                <th>Limit</th>
+                <th>Harcanan</th>
+                <th>Durum</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for item in budget_usage %}
+              <tr class="{% if item.over %}table-danger{% elif item.warning %}table-warning{% endif %}">
+                <td>{{ item.model.category }}</td>
+                <td>{{ '%.2f'|format(item.converted_limit) }} {{ base_currency }}</td>
+                <td>{{ '%.2f'|format(item.spent) }} {{ base_currency }}</td>
+                <td>
+                  <span class="badge {% if item.over %}bg-danger{% elif item.warning %}bg-warning text-dark{% else %}bg-success{% endif %}">
+                    {{ '%.0f'|format(item.ratio * 100) }}%
+                  </span>
+                </td>
+              </tr>
+              {% else %}
+              <tr>
+                <td colspan="4" class="text-center text-muted">Tanımlı bütçe yok.</td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="col-xl-6">
+    <div class="card h-100">
+      <div class="card-header d-flex justify-content-between align-items-center">
+        <strong>Yaklaşan Tekrarlayan İşlemler</strong>
+        <a class="btn btn-sm btn-outline-primary" href="{{ url_for('main.tekrarlayan') }}">Planları Aç</a>
+      </div>
+      <ul class="list-group list-group-flush">
+        {% for item in recurring %}
+        <li class="list-group-item d-flex justify-content-between align-items-center">
+          <div>
+            <div class="fw-semibold">{{ item.category }} ({{ item.type }})</div>
+            <small class="text-muted">{{ item.next_run.strftime('%d.%m.%Y %H:%M') }} • {{ item.amount }} {{ item.wallet.currency if item.wallet else base_currency }}</small>
+          </div>
+          <span class="badge {% if item.is_active %}bg-success{% else %}bg-secondary{% endif %}">{{ 'Aktif' if item.is_active else 'Pasif' }}</span>
+        </li>
+        {% else %}
+        <li class="list-group-item text-muted text-center">Planlı işlem yok.</li>
+        {% endfor %}
+      </ul>
     </div>
   </div>
 </div>
@@ -105,7 +172,7 @@
         <tr>
           <td>{{ t.type }}</td>
           <td>{{ t.category }}</td>
-          <td>{{ t.amount }}</td>
+          <td>{{ '%.2f'|format(t.amount) }} {{ t.wallet.currency if t.wallet else base_currency }}</td>
           <td>{{ t.date.strftime('%d.%m.%Y') }}</td>
           <td>{{ t.note }}</td>
           <td class="text-end">

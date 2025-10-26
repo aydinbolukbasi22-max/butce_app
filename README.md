@@ -5,9 +5,14 @@ Bu proje, bireylerin gelir ve giderlerini düzenli olarak takip edebilmeleri, he
 
 ## 2. Özellikler
 - **Gelir-Gider Yönetimi:** Kullanıcılar farklı cüzdanlara bağlı gelir ve gider hareketleri ekleyebilir, anasayfada toplam gelir, gider ve bakiye özetini görüntüleyebilir.
-- **Yatırım Takibi:** Hisse, fon veya kripto gibi varlıklar için pozisyon oluşturma, fiyat geçmişi kaydetme ve alım-satım işlemlerini raporlama desteği sağlar.
+- **Yatırım Takibi ve Analitiği:** Hisse, fon veya kripto gibi varlıklar için pozisyon oluşturma, fiyat geçmişi kaydetme, anlık değerleme ve portföy performans özetlerini gösterir.
+- **Tekrarlayan İşlemler:** Gelir/gider şablonları oluşturup otomatik olarak ana tabloya işlenmesini sağlar; yaklaşan planlar ana panelde listelenir.
+- **Kategori Bazlı Bütçeler:** Belirlenen kategori ve dönemler için limit takip eder, uyarı eşikleri ile aşım risklerini vurgular.
 - **Hedef Planlama:** Birikim hedefleri tanımlanabilir, hedeflere transfer yapılabilir ve geçmiş hedef hareketleri arşivlenebilir.
+- **Otomatik Hedef Kuralları:** Gelirlerin belirli yüzdelerini hedef hesaplarına yönlendirir ve cüzdan bakiyelerini buna göre dengeler.
 - **Grafiksel Analiz:** Gelir-gider dağılımları ve dönemsel karşılaştırmalar için grafik ekranı sunar.
+- **Çoklu Para Birimi Desteği:** Baz para birimi seçimi, cüzdan/pozisyon para birimlerini dönüştürme ve manuel döviz kuru yönetimi içerir.
+- **Gelişmiş Raporlama ve Dışa Aktarım:** Portföy zaman çizelgesi, bütçe durumu ve tekrarlayan işlem özetlerini sunar; veriler CSV formatında indirilebilir.
 - **Kullanıcı Girişi:** Flask-Login ile yetkilendirme ve kimlik doğrulama sağlanır; kişisel veriler kullanıcı bazında ayrıştırılır.
 
 ## 3. Klasör Yapısı
@@ -43,7 +48,7 @@ Bu proje, bireylerin gelir ve giderlerini düzenli olarak takip edebilmeleri, he
 - **Raporlama ve Grafikler:** "Rapor" ve "Grafikler" sayfaları, finansal verilerin görsel analizini sunar.
 
 ## 6. Geliştirme Önerileri
-- **Gelişmiş Raporlama:** PDF/Excel dışa aktarma, dönemsel karşılaştırmalar ve otomatik rapor takvimi eklenebilir.
-- **Mobil Uyumluluk:** Responsive tasarım iyileştirmeleri ve olası bir mobil uygulama entegrasyonu planlanabilir.
-- **Çoklu Kullanıcı İşbirliği:** Aile veya ekip bazlı bütçe yönetimi için paylaşılan cüzdanlar ve roller eklenebilir.
-- **API Entegrasyonu:** Banka hesapları veya finansal servislerle gerçek zamanlı veri senkronizasyonu sağlanabilir.
+- **Bildirim Servisleri:** Tekrarlayan işlemler veya bütçe aşımı için e-posta / push bildirimleri tanımlanabilir.
+- **Otomatik Kur Güncellemeleri:** TCMB veya üçüncü parti servislerden kur verisi çekilerek dönüşümler güncellenebilir.
+- **PDF ve Excel Çıktıları:** Rapor sayfasındaki özetler PDF/Excel olarak dışa aktarılabilir, zamanlanmış rapor gönderimleri eklenebilir.
+- **Paylaşımlı Hesaplar:** Aile bireylerinin aynı bütçe üzerinde çalışabilmesi için çok kullanıcı destekli izin sistemi geliştirilebilir.

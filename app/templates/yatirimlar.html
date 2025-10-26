@@ -17,19 +17,57 @@
   <div class="col-lg-4 col-md-6">
     <div class="card p-3 h-100">
       <h6 class="text-uppercase small text-muted">Portföy Değeri</h6>
-      <h3 class="mb-0">{{ '%.2f'|format(total_value) }} TL</h3>
+      <h3 class="mb-0">{{ '%.2f'|format(total_value) }} {{ base_currency }}</h3>
     </div>
   </div>
   <div class="col-lg-4 col-md-6">
     <div class="card p-3 h-100">
       <h6 class="text-uppercase small text-muted">Toplam Maliyet</h6>
-      <h3 class="mb-0">{{ '%.2f'|format(total_cost) }} TL</h3>
+      <h3 class="mb-0">{{ '%.2f'|format(total_cost) }} {{ base_currency }}</h3>
     </div>
   </div>
   <div class="col-lg-4 col-md-6">
     <div class="card p-3 h-100 {% if total_gain >= 0 %}bg-success text-white{% else %}bg-danger text-white{% endif %}">
       <h6 class="text-uppercase small">Net Kar / Zarar</h6>
-      <h3 class="mb-0">{{ '%.2f'|format(total_gain) }} TL</h3>
+      <h3 class="mb-0">{{ '%.2f'|format(total_gain) }} {{ base_currency }}</h3>
+    </div>
+  </div>
+</div>
+
+<div class="card mb-4">
+  <div class="card-header bg-white d-flex justify-content-between align-items-center">
+    <strong>Portföy Analitiği</strong>
+    <span class="badge bg-secondary">Baz Para Birimi: {{ base_currency }}</span>
+  </div>
+  <div class="card-body">
+    <div class="row g-3">
+      {% for row in metrics.per_asset %}
+      <div class="col-lg-6">
+        <div class="border rounded p-3 h-100">
+          <div class="d-flex justify-content-between align-items-center mb-2">
+            <div>
+              <div class="fw-semibold">{{ row.asset.symbol }}</div>
+              <div class="small text-muted">{{ row.asset.name }}</div>
+            </div>
+            <span class="badge bg-light text-dark">{{ row.asset.currency }}</span>
+          </div>
+          <div class="d-flex justify-content-between small">
+            <span>Değer:</span>
+            <span>{{ '%.2f'|format(row.value_base) }} {{ base_currency }}</span>
+          </div>
+          <div class="d-flex justify-content-between small">
+            <span>Maliyet:</span>
+            <span>{{ '%.2f'|format(row.cost_base) }} {{ base_currency }}</span>
+          </div>
+          <div class="d-flex justify-content-between small {% if row.pnl >= 0 %}text-success{% else %}text-danger{% endif %}">
+            <span>Kar/Zarar:</span>
+            <span>{{ '%.2f'|format(row.pnl) }} {{ base_currency }}</span>
+          </div>
+        </div>
+      </div>
+      {% else %}
+      <div class="col-12 text-center text-muted">Henüz portföy analizi yapılacak veri yok.</div>
+      {% endfor %}
     </div>
   </div>
 </div>
@@ -50,11 +88,12 @@
             <th>Maliyet</th>
             <th>Değer</th>
             <th>Kar/Zarar</th>
-            <th>Cüzdan</th>
-            <th class="text-end">İşlemler</th>
-          </tr>
-        </thead>
-        <tbody>
+            <th>Baz Değer</th>
+          <th>Cüzdan</th>
+          <th class="text-end">İşlemler</th>
+        </tr>
+      </thead>
+      <tbody>
           {% for row in positions %}
           <tr>
             <td>
@@ -73,6 +112,10 @@
             <td>{{ '%.2f'|format(row.cost) }} {{ row.asset.currency }}</td>
             <td>{{ '%.2f'|format(row.market_value) }} {{ row.asset.currency }}</td>
             <td class="fw-semibold {% if row.pnl >= 0 %}text-success{% else %}text-danger{% endif %}">{{ '%.2f'|format(row.pnl) }} {{ row.asset.currency }}</td>
+            <td>
+              <div>{{ '%.2f'|format(row.market_value_base) }} {{ base_currency }}</div>
+              <small class="text-muted">Kar: {{ '%.2f'|format(row.pnl_base) }}</small>
+            </td>
             <td>{{ row.position.wallet.name if row.position.wallet else '-' }}</td>
             <td class="text-end">
               <div class="btn-group btn-group-sm" role="group">
