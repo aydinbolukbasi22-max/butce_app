@@ -14,20 +14,13 @@ Bu proje, bireylerin gelir ve giderlerini düzenli olarak takip edebilmeleri, he
 - **Çoklu Para Birimi Desteği:** Baz para birimi seçimi, cüzdan/pozisyon para birimlerini dönüştürme ve manuel döviz kuru yönetimi içerir.
 - **Gelişmiş Raporlama ve Dışa Aktarım:** Portföy zaman çizelgesi, bütçe durumu ve tekrarlayan işlem özetlerini sunar; veriler CSV formatında indirilebilir.
 - **Kullanıcı Girişi:** Flask-Login ile yetkilendirme ve kimlik doğrulama sağlanır; kişisel veriler kullanıcı bazında ayrıştırılır.
-- **Akıllı Finansal Öngörüler:** Nakit akışı tahminleri, bütçe uyarıları ve hedef tamamlama süreleri otomatik olarak hesaplanır.
-- **Dış Sistem Entegrasyonları:** Banka veya borsa verilerini CSV aracılığıyla içe aktarma ve gerçek işlemlere dönüştürme desteği sunar.
-- **Bildirim Merkezi:** Bütçe eşiklerini aşma, otomatik hedef transferleri ve tekrarlayan işlemler için uygulama içi uyarılar sağlar.
-- **PWA ve Çevrimdışı Destek:** Manifest ve servis çalışanı sayesinde uygulama ana ekrana eklenebilir, temel sayfalar çevrimdışı erişilebilir.
-- **Güvenlik Geliştirmeleri:** TOTP tabanlı iki aşamalı doğrulama ve yedek kodlar ile hesap güvenliği artırılır.
-- **Paylaşımlı Kullanım:** Aile veya ekip üyeleriyle veri paylaşımına izin veren rol tabanlı erişim sistemi mevcuttur.
-- **Geliştirici API'si:** Kullanıcılar kişisel API anahtarları oluşturup özet verileri JSON formatında tüketebilir.
 
 ## 3. Klasör Yapısı
 - **`app/`** – Flask uygulamasının çekirdeği; blueprint tanımları, modeller ve fabrika fonksiyonu burada bulunur.
   - **`auth/`** – Kullanıcı kayıt ve oturum açma işlemlerini yöneten blueprint.
   - **`templates/`** – HTML şablonları (örn. `index.html`, `yatirimlar.html`, `login.html`).
 - **`templates/`** – Uygulama şablonları `app/templates/` altında tutulur; geliştirme sırasında ayrı bir şablon dizini kullanmak isteyenler için referans dizindir.
-- **`static/`** – CSS, JS, manifest ve servis çalışanı dosyalarını barındırır; PWA ve önbellekleme için kullanılır.
+- **`static/`** – CSS, JS ve görsel dosyaları barındırmak için ayrılmış dizin. Projede henüz kullanılmıyorsa oluşturularak varlıklar eklenebilir.
 - **`instance/`** – Ortama özel yapılandırmalar ve SQLite veritabanı (`bütçe.db`) burada saklanır; sürüm kontrolü dışında tutulması önerilir.
 - **`migrations/`** – Alembic tabanlı veritabanı şema değişiklikleri (migration betikleri ve konfigürasyon dosyaları) içerir.
 
@@ -54,34 +47,8 @@ Bu proje, bireylerin gelir ve giderlerini düzenli olarak takip edebilmeleri, he
 - **Veri Girişi:** "Ekle" sayfasından yeni gelir/gider hareketleri eklenebilir; "Yatırımlar" bölümünden varlık, pozisyon ve işlem kayıtları yönetilir.
 - **Raporlama ve Grafikler:** "Rapor" ve "Grafikler" sayfaları, finansal verilerin görsel analizini sunar.
 
-### 5.1 Navigasyon ve Yeni Paneller
-Sol menüde yer alan bağlantılar aşağıdaki modüllere erişmenizi sağlar:
-
-- **🧠 Öngörüler (`/ongoruler`):** Nakit akışı tahminleri, hedefe ulaşma tarihleri ve yaklaşan tekrarlayan işlemler özetlenir.
-- **🌐 Entegrasyonlar (`/entegrasyonlar`):** Banka/borsa hesaplarını kaydedebilir, CSV içe aktarıp hareketleri otomatik oluşturabilirsiniz.
-- **🔔 Bildirimler (`/bildirimler`):** Uygulama içi uyarıları görüntüleyebilir, e-posta/SMS/push tercihlerini güncelleyebilirsiniz.
-- **🛡️ Güvenlik (`/guvenlik`):** İki aşamalı doğrulama (TOTP) ve yedek kod yönetimi bu panelde bulunur.
-- **👥 Paylaşım (`/paylasim`):** Aile/ekip üyelerine rol bazlı erişim verebilir veya kaldırabilirsiniz.
-- **🧩 Geliştirici (`/gelistirici`):** Kişisel API anahtarları oluşturup `GET /api/v1/summary` uç noktasını test edebilirsiniz.
-- **♻️ Tekrarlayan İşlemler (`/tekrarlayan`):** Planlı gelir/gider şablonlarını yönetebilir ve bir sonraki çalıştırma tarihlerini görebilirsiniz.
-- **📏 Bütçe Limitleri (`/butceler`):** Kategori bazında harcama limitlerini tanımlayıp aşım durumlarını takip edebilirsiniz.
-
-Eğer bu bağlantıları görmüyorsanız `app/templates/base.html` dosyasının güncel sürümünü deploy ettiğinizden ve son Alembic migrasyonlarını (`python run.py`) başarıyla çalıştırdığınızdan emin olun.
-
-### 5.2 Güvenlik, Paylaşım ve API Anahtarları
-
-- **İki Aşamalı Doğrulama:** `/guvenlik` ekranından TOTP kurulumu başlatılabilir, doğrulama kodu onaylandıktan sonra yedek kodlar indirilip gerektiğinde yenilenebilir.
-- **Paylaşım Yönetimi:** `/paylasim` ekranında kullanıcı adını girerek görüntüleme/düzenleme rolleri tanımlayabilir, dilediğinizde erişimi kaldırabilirsiniz.
-- **API Anahtarı Oluşturma:** `/gelistirici` paneli yeni anahtarlar üretip bunların durumunu listeler; oluşan anahtar `X-API-KEY` başlığıyla `GET /api/v1/summary` çağrısında kullanılabilir.
-
-### 5.3 Otomasyon ve Entegrasyonlar
-
-- **Tekrarlayan İşlemler:** `/tekrarlayan` sayfasındaki şablonlar çalıştırıldıkça kayıtlar otomatik oluşturulur; pasifleştirildiğinde tekrar tetiklenmez.
-- **Kategori Bütçeleri:** `/butceler` panelinden limit ve uyarı yüzdesi belirleyerek aşım durumlarını öngörüler ekranında takip edebilirsiniz.
-- **CSV İçe Aktarım:** `/entegrasyonlar` ekranında banka/borsa hareketlerini `date, amount, type, category, description` başlıklarını içeren CSV dosyalarıyla ekleyip ister doğrudan işlem kaydı oluşturabilir ister sadece kayıt tutabilirsiniz.
-
 ## 6. Geliştirme Önerileri
-- **Makine Öğrenimi Tabanlı Öneriler:** Kullanıcı davranışını analiz ederek birikim hedefleri veya yatırım dağılımı için kişiselleştirilmiş öneriler sunulabilir.
-- **Gerçek Zamanlı API Entegrasyonları:** Açık bankacılık ve borsa API’leriyle otomatik veri senkronizasyonu yapılabilir.
-- **Gelişmiş Bildirim Kanalları:** SMS, e-posta ve mobil push servisleriyle çok kanallı uyarı sistemi genişletilebilir.
-- **Rapor Otomasyonu:** PDF/Excel çıktıları ve zamanlanmış e-posta raporlarıyla yöneticilere düzenli özetler gönderilebilir.
+- **Bildirim Servisleri:** Tekrarlayan işlemler veya bütçe aşımı için e-posta / push bildirimleri tanımlanabilir.
+- **Otomatik Kur Güncellemeleri:** TCMB veya üçüncü parti servislerden kur verisi çekilerek dönüşümler güncellenebilir.
+- **PDF ve Excel Çıktıları:** Rapor sayfasındaki özetler PDF/Excel olarak dışa aktarılabilir, zamanlanmış rapor gönderimleri eklenebilir.
+- **Paylaşımlı Hesaplar:** Aile bireylerinin aynı bütçe üzerinde çalışabilmesi için çok kullanıcı destekli izin sistemi geliştirilebilir.
