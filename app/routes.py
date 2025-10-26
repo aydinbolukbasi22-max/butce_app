@@ -319,16 +319,22 @@ def _apply_goal_rules(transaction: Transaction) -> None:
         amount = transaction.amount * (rule.percentage / 100.0)
         if amount <= 0:
             continue
+        target_wallet = rule.wallet
+        source_wallet = transaction.wallet
         goal.current_amount = (goal.current_amount or 0) + amount
+        transfer_wallet_id = None
+        if source_wallet:
+            transfer_wallet_id = source_wallet.id
+        elif target_wallet:
+            transfer_wallet_id = target_wallet.id
+
         transfer = GoalTransfer(
             goal_id=goal.id,
             amount=amount,
-            note=rule.note or f"Otomatik aktarım - işlem #{transaction.id}"
+            note=rule.note or f"Otomatik aktarım - işlem #{transaction.id}",
+            wallet_id=transfer_wallet_id
         )
         db.session.add(transfer)
-
-        target_wallet = rule.wallet
-        source_wallet = transaction.wallet
         if target_wallet:
             target_wallet.balance = (target_wallet.balance or 0) + amount
             if source_wallet and source_wallet.id != target_wallet.id:
@@ -1179,14 +1185,46 @@ def arsiv_geri_al(archive_id):
 @login_required
 def hedef_aktar(goal_id):
     g = Goal.query.filter_by(id=goal_id, user_id=current_user.id).first_or_404()
-    amount = float(request.form['amount'])
+    try:
+        amount = float(request.form['amount'])
+    except (KeyError, TypeError, ValueError):
+        flash('Geçerli bir tutar girin.', 'danger')
+        return redirect(url_for('main.index'))
+
+    if amount <= 0:
+        flash('Aktarım tutarı sıfırdan büyük olmalı.', 'warning')
+        return redirect(url_for('main.index'))
+
+    wallet_id_raw = request.form.get('wallet_id')
+    if not wallet_id_raw:
+        flash('Aktarım için bir cüzdan seçmelisiniz.', 'warning')
+        return redirect(url_for('main.index'))
+
+    try:
+        wallet_id = int(wallet_id_raw)
+    except (TypeError, ValueError):
+        flash('Seçilen cüzdan geçersiz.', 'danger')
+        return redirect(url_for('main.index'))
+
+    wallet = (Wallet.query
+              .filter_by(id=wallet_id, user_id=current_user.id)
+              .first())
+    if not wallet:
+        flash('Seçilen cüzdan bulunamadı.', 'danger')
+        return redirect(url_for('main.index'))
+
+    if (wallet.balance or 0) < amount:
+        flash('Seçilen cüzdanda yeterli bakiye yok.', 'danger')
+        return redirect(url_for('main.index'))
     date_str = request.form.get('date')
     note = request.form.get('note', '')
     dt = datetime.strptime(date_str, '%Y-%m-%d') if date_str else datetime.utcnow()
     g.current_amount = (g.current_amount or 0) + amount
-    tr = GoalTransfer(goal_id=goal_id, amount=amount, date=dt, note=note)
+    wallet.balance = (wallet.balance or 0) - amount
+    tr = GoalTransfer(goal_id=goal_id, amount=amount, date=dt, note=note, wallet_id=wallet.id)
     db.session.add(tr)
     db.session.commit()
+    flash('Birikim hedefi güncellendi.', 'success')
     return redirect(url_for('main.index'))
 
 @main.route('/hedef/gecmis/<int:goal_id>')
@@ -1487,8 +1525,19 @@ def export_goals_csv():
 def export_goal_transfers_csv():
     goal_ids = [g.id for g in Goal.query.filter_by(user_id=current_user.id).all()]
     q = GoalTransfer.query.filter(GoalTransfer.goal_id.in_(goal_ids)).order_by(GoalTransfer.date.desc())
-    header = ['ID', 'Hedef ID', 'Tutar', 'Tarih', 'Not']
-    rows = [[t.id, t.goal_id, t.amount, t.date.strftime('%Y-%m-%d'), t.note or ''] for t in q.all()]
+    header = ['ID', 'Hedef ID', 'Cüzdan ID', 'Cüzdan', 'Tutar', 'Tarih', 'Not']
+    rows = [
+        [
+            t.id,
+            t.goal_id,
+            t.wallet_id or '',
+            t.wallet.name if t.wallet else '',
+            t.amount,
+            t.date.strftime('%Y-%m-%d'),
+            t.note or ''
+        ]
+        for t in q.all()
+    ]
     return _csv_response('hedef_aktarimlari.csv', header, rows)
 
 
