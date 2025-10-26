@@ -1,0 +1,113 @@
+{% extends "base.html" %}
+{% block content %}
+<h2 class="fw-bold mb-4">Dış Sistem Entegrasyonları</h2>
+<div class="row g-4">
+  <div class="col-lg-4">
+    <div class="card h-100">
+      <div class="card-header">Yeni Hesap Bağla</div>
+      <div class="card-body">
+        <form method="POST">
+          <input type="hidden" name="form_type" value="account">
+          <div class="mb-3">
+            <label class="form-label">Sağlayıcı / Banka</label>
+            <input type="text" name="provider" class="form-control" placeholder="Örn. Garanti" required>
+          </div>
+          <div class="mb-3">
+            <label class="form-label">Hesap Adı</label>
+            <input type="text" name="account_name" class="form-control" placeholder="Maaş Hesabı" required>
+          </div>
+          <div class="mb-3">
+            <label class="form-label">Hesap Numarası</label>
+            <input type="text" name="account_number" class="form-control" placeholder="Opsiyonel">
+          </div>
+          <div class="mb-3">
+            <label class="form-label">Para Birimi</label>
+            <input type="text" name="currency" class="form-control" value="TRY">
+          </div>
+          <div class="text-end">
+            <button class="btn btn-primary">Hesap Oluştur</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+  <div class="col-lg-8">
+    <div class="card h-100">
+      <div class="card-header d-flex justify-content-between align-items-center">
+        <span>Bağlı Hesaplar</span>
+      </div>
+      <div class="table-responsive">
+        <table class="table align-middle mb-0">
+          <thead class="table-light">
+            <tr>
+              <th>Ad</th>
+              <th>Sağlayıcı</th>
+              <th>Para Birimi</th>
+              <th>Son Senkronizasyon</th>
+              <th class="text-end">İşlemler</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for account in accounts %}
+            <tr>
+              <td>{{ account.account_name }}</td>
+              <td>{{ account.provider }}</td>
+              <td>{{ account.currency }}</td>
+              <td>{{ account.last_sync_at.strftime('%d.%m.%Y %H:%M') if account.last_sync_at else '—' }}</td>
+              <td class="text-end">
+                <button class="btn btn-sm btn-outline-primary" data-bs-toggle="collapse" data-bs-target="#import-{{ account.id }}">İçe Aktar</button>
+                <form method="POST" class="d-inline" onsubmit="return confirm('Hesap silinsin mi?');">
+                  <input type="hidden" name="form_type" value="delete_account">
+                  <input type="hidden" name="account_id" value="{{ account.id }}">
+                  <button class="btn btn-sm btn-outline-danger">Sil</button>
+                </form>
+              </td>
+            </tr>
+            <tr class="collapse" id="import-{{ account.id }}">
+              <td colspan="5">
+                <form method="POST" enctype="multipart/form-data" class="border rounded p-3 bg-light">
+                  <input type="hidden" name="form_type" value="import">
+                  <input type="hidden" name="account_id" value="{{ account.id }}">
+                  <div class="row g-3">
+                    <div class="col-md-4">
+                      <label class="form-label">CSV Dosyası</label>
+                      <input type="file" name="csv_file" accept=".csv" class="form-control" required>
+                    </div>
+                    <div class="col-md-4">
+                      <label class="form-label">Cüzdan</label>
+                      <select name="wallet_id" class="form-select">
+                        <option value="">Sadece içe aktar</option>
+                        {% for wallet in wallets %}
+                        <option value="{{ wallet.id }}">{{ wallet.name }} ({{ wallet.currency }})</option>
+                        {% endfor %}
+                      </select>
+                    </div>
+                    <div class="col-md-4">
+                      <label class="form-label">Kayıt Oluştur</label>
+                      <div class="form-check mt-2">
+                        <input class="form-check-input" type="checkbox" value="on" id="createTransactions{{ account.id }}" name="create_transactions">
+                        <label class="form-check-label" for="createTransactions{{ account.id }}">
+                          İçeri aktarılanları otomatik işlem olarak kaydet
+                        </label>
+                      </div>
+                    </div>
+                    <div class="col-12 text-end">
+                      <button class="btn btn-success">İçe Aktar</button>
+                    </div>
+                  </div>
+                  <small class="text-muted d-block mt-2">CSV sütun adları: <code>date, amount, type, category, description</code></small>
+                </form>
+              </td>
+            </tr>
+            {% else %}
+            <tr>
+              <td colspan="5" class="text-center text-muted py-4">Henüz bağlı hesap bulunmuyor.</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

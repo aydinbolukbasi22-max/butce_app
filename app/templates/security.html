@@ -1,0 +1,66 @@
+{% extends "base.html" %}
+{% block content %}
+<h2 class="fw-bold mb-4">Güvenlik Ayarları</h2>
+<div class="row g-4">
+  <div class="col-lg-6">
+    <div class="card h-100">
+      <div class="card-header">İki Aşamalı Doğrulama (TOTP)</div>
+      <div class="card-body">
+        {% if setting.is_totp_enabled %}
+        <p>Hesabınız iki aşamalı doğrulama ile korunuyor.</p>
+        <form method="POST" class="mb-3">
+          <input type="hidden" name="form_type" value="regenerate_backup">
+          <button class="btn btn-outline-primary">Yedek Kodları Yenile</button>
+        </form>
+        <form method="POST" onsubmit="return confirm('İki aşamalı doğrulamayı devre dışı bırakmak istediğinize emin misiniz?');">
+          <input type="hidden" name="form_type" value="disable_totp">
+          <button class="btn btn-outline-danger">Devre Dışı Bırak</button>
+        </form>
+        {% else %}
+        <p>Google Authenticator, Microsoft Authenticator gibi uygulamalarla kullanabileceğiniz tek seferlik kodlar oluşturun.</p>
+        <form method="POST" class="mb-3">
+          <input type="hidden" name="form_type" value="prepare_totp">
+          <button class="btn btn-primary">Kurulumu Başlat</button>
+        </form>
+        {% if secret_display %}
+        <div class="alert alert-info">
+          <p class="mb-1"><strong>Secret:</strong> <code>{{ secret_display }}</code></p>
+          {% if otpauth_url %}
+          <p class="mb-0">QR kodu oluşturmak için bu adresi kullanabilirsiniz:</p>
+          <small class="text-break">{{ otpauth_url }}</small>
+          {% endif %}
+        </div>
+        <form method="POST" class="row g-3">
+          <input type="hidden" name="form_type" value="verify_totp">
+          <div class="col-md-6">
+            <label class="form-label">Uygulamadaki 6 Haneli Kod</label>
+            <input type="text" class="form-control" name="verification_code" required>
+          </div>
+          <div class="col-12 text-end">
+            <button class="btn btn-success">Etkinleştir</button>
+          </div>
+        </form>
+        {% endif %}
+        {% endif %}
+      </div>
+    </div>
+  </div>
+  <div class="col-lg-6">
+    <div class="card h-100">
+      <div class="card-header">Yedek Kodlar</div>
+      <div class="card-body">
+        {% if backup_codes %}
+        <p>Bu kodları güvenli bir yerde saklayın. Her kod yalnızca bir kez kullanılabilir.</p>
+        <ul class="list-group list-group-flush">
+          {% for code in backup_codes %}
+          <li class="list-group-item">{{ code }}</li>
+          {% endfor %}
+        </ul>
+        {% else %}
+        <p class="text-muted mb-0">Yedek kodlar, iki aşamalı doğrulama etkinleştirildiğinde gösterilecektir.</p>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

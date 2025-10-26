@@ -7,15 +7,8 @@
       <thead class="table-light"><tr><th>Tarih</th><th>Tutar</th><th>Kaynak Cüzdan</th><th>Not</th></tr></thead>
       <tbody>
         {% for t in transfers %}
-        <tr>
-          <td>{{ t.date.strftime('%d.%m.%Y') }}</td>
-          <td>{{ t.amount }}</td>
-          <td>{{ t.wallet.name if t.wallet else '-' }}</td>
-          <td>{{ t.note }}</td>
-        </tr>
-        {% else %}
-        <tr><td colspan="4" class="text-center text-muted">Kayıt yok.</td></tr>
-        {% endfor %}
+        <tr><td>{{ t.date.strftime('%d.%m.%Y') }}</td><td>{{ t.amount }}</td><td>{{ t.wallet.name if t.wallet else '-' }}</td><td>{{ t.note }}</td></tr>
+        {% else %}<tr><td colspan="4" class="text-center text-muted">Kayıt yok.</td></tr>{% endfor %}
       </tbody>
     </table>
   </div>
