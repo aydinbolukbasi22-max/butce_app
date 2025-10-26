@@ -51,6 +51,32 @@ class Goal(db.Model):
     transfers = db.relationship(
         'GoalTransfer', backref='goal', cascade='all, delete-orphan', lazy=True
     )
+    rules = db.relationship(
+        'GoalRule', backref='goal', cascade='all, delete-orphan', lazy=True
+    )
+
+
+class GoalRule(db.Model):
+    __tablename__ = 'goal_rule'
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey('user.id'), nullable=False)
+    goal_id = db.Column(db.Integer, db.ForeignKey('goal.id'), nullable=False)
+    source_type = db.Column(db.String(10), nullable=False, default='Gelir')
+    percentage = db.Column(db.Float, nullable=False)
+    wallet_id = db.Column(db.Integer, db.ForeignKey('wallet.id'))
+    note = db.Column(db.String(255))
+    is_active = db.Column(db.Boolean, nullable=False, default=True)
+    created_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
+
+    wallet = db.relationship('Wallet', lazy=True)
+
+    __table_args__ = (
+        db.CheckConstraint(
+            'percentage >= 0 AND percentage <= 100',
+            name='ck_goal_rule_percentage'
+        ),
+        {'extend_existing': True},
+    )
 
 # === Hedef Aktarımları ===
 class GoalTransfer(db.Model):
@@ -59,6 +85,9 @@ class GoalTransfer(db.Model):
     amount = db.Column(db.Float, nullable=False)
     date = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
     note = db.Column(db.String(255))
+    wallet_id = db.Column(db.Integer, db.ForeignKey('wallet.id'))
+
+    wallet = db.relationship('Wallet', lazy=True)
 
 # === Silinen Hedef Arşivi ===
 class GoalArchive(db.Model):
