@@ -63,44 +63,6 @@ class GoalTransfer(db.Model):
 
     wallet = db.relationship('Wallet', lazy=True)
 
-
-class GoalRule(db.Model):
-    id = db.Column(db.Integer, primary_key=True)
-    user_id = db.Column(db.Integer, db.ForeignKey('user.id'), nullable=False)
-    goal_id = db.Column(db.Integer, db.ForeignKey('goal.id'), nullable=False)
-    source_type = db.Column(db.String(10), default='Gelir', nullable=False)
-    percentage = db.Column(db.Float, nullable=False)
-    wallet_id = db.Column(db.Integer, db.ForeignKey('wallet.id'))
-    note = db.Column(db.String(255))
-    is_active = db.Column(db.Boolean, default=True, nullable=False)
-    created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
-
-    goal = db.relationship('Goal', lazy=True)
-    wallet = db.relationship('Wallet', lazy=True)
-
-    __table_args__ = (
-        db.CheckConstraint('percentage >= 0 and percentage <= 100', name='ck_goal_rule_percentage'),
-    )
-
-
-class GoalRule(db.Model):
-    id = db.Column(db.Integer, primary_key=True)
-    user_id = db.Column(db.Integer, db.ForeignKey('user.id'), nullable=False)
-    goal_id = db.Column(db.Integer, db.ForeignKey('goal.id'), nullable=False)
-    source_type = db.Column(db.String(10), default='Gelir', nullable=False)
-    percentage = db.Column(db.Float, nullable=False)
-    wallet_id = db.Column(db.Integer, db.ForeignKey('wallet.id'))
-    note = db.Column(db.String(255))
-    is_active = db.Column(db.Boolean, default=True, nullable=False)
-    created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
-
-    goal = db.relationship('Goal', lazy=True)
-    wallet = db.relationship('Wallet', lazy=True)
-
-    __table_args__ = (
-        db.CheckConstraint('percentage >= 0 and percentage <= 100', name='ck_goal_rule_percentage'),
-    )
-
 # === Silinen Hedef Arşivi ===
 class GoalArchive(db.Model):
     id = db.Column(db.Integer, primary_key=True)

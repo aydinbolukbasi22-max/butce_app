@@ -147,6 +147,15 @@
             <input name="amount" type="number" step="0.01" class="form-control" required>
           </div>
           <div class="mb-2">
+            <label class="form-label">Kaynak Cüzdan</label>
+            <select name="wallet_id" class="form-select" required>
+              <option value="" selected disabled>Seçiniz</option>
+              {% for w in wallets %}
+              <option value="{{ w.id }}">{{ w.name }} ({{ '%.2f'|format(w.balance) }} {{ w.currency }})</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div class="mb-2">
             <label class="form-label">Tarih (opsiyonel)</label>
             <input name="date" type="date" class="form-control">
           </div>

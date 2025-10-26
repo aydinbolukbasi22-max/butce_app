@@ -1219,10 +1219,12 @@ def hedef_aktar(goal_id):
     date_str = request.form.get('date')
     note = request.form.get('note', '')
     dt = datetime.strptime(date_str, '%Y-%m-%d') if date_str else datetime.utcnow()
+
     g.current_amount = (g.current_amount or 0) + amount
     wallet.balance = (wallet.balance or 0) - amount
     tr = GoalTransfer(goal_id=goal_id, amount=amount, date=dt, note=note, wallet_id=wallet.id)
     db.session.add(tr)
+
     db.session.commit()
     flash('Birikim hedefi güncellendi.', 'success')
     return redirect(url_for('main.index'))
@@ -1231,7 +1233,10 @@ def hedef_aktar(goal_id):
 @login_required
 def hedef_gecmis(goal_id):
     g = Goal.query.filter_by(id=goal_id, user_id=current_user.id).first_or_404()
-    transfers = GoalTransfer.query.filter_by(goal_id=goal_id).order_by(GoalTransfer.date.desc()).all()
+    transfers = (GoalTransfer.query
+                 .filter_by(goal_id=goal_id)
+                 .order_by(GoalTransfer.date.desc())
+                 .all())
     return render_template('hedef_gecmis.html', goal=g, transfers=transfers)
 
 # === Filtreleme ve Arama ===
