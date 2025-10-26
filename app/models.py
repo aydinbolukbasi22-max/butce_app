@@ -68,3 +68,76 @@ class GoalArchive(db.Model):
     target_amount = db.Column(db.Float)
     current_amount = db.Column(db.Float)
     deleted_at = db.Column(db.DateTime, default=datetime.utcnow)
+
+
+# === Yatırım Varlıkları ===
+class InvestmentAsset(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey('user.id'), nullable=False)
+    symbol = db.Column(db.String(20), nullable=False)
+    name = db.Column(db.String(120), nullable=False)
+    category = db.Column(db.String(50))
+    currency = db.Column(db.String(10), default='TRY')
+    created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
+
+    positions = db.relationship(
+        'InvestmentPosition',
+        backref='asset',
+        cascade='all, delete-orphan',
+        lazy=True
+    )
+    prices = db.relationship(
+        'InvestmentPrice',
+        backref='asset',
+        cascade='all, delete-orphan',
+        lazy='dynamic'
+    )
+
+    __table_args__ = (
+        db.UniqueConstraint('user_id', 'symbol', name='uq_asset_user_symbol'),
+    )
+
+    def latest_price_value(self):
+        latest = self.prices.order_by(InvestmentPrice.recorded_at.desc()).first()
+        return latest.price if latest else None
+
+
+# === Yatırım Pozisyonları ===
+class InvestmentPosition(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey('user.id'), nullable=False)
+    asset_id = db.Column(db.Integer, db.ForeignKey('investment_asset.id'), nullable=False)
+    wallet_id = db.Column(db.Integer, db.ForeignKey('wallet.id'))
+    quantity = db.Column(db.Float, default=0.0, nullable=False)
+    average_price = db.Column(db.Float, default=0.0, nullable=False)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
+
+    wallet = db.relationship('Wallet', lazy=True)
+    transactions = db.relationship(
+        'InvestmentTransaction',
+        backref='position',
+        cascade='all, delete-orphan',
+        lazy=True
+    )
+
+
+# === Yatırım İşlemleri ===
+class InvestmentTransaction(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey('user.id'), nullable=False)
+    position_id = db.Column(db.Integer, db.ForeignKey('investment_position.id'), nullable=False)
+    action = db.Column(db.String(10), nullable=False)  # BUY / SELL
+    quantity = db.Column(db.Float, nullable=False)
+    price = db.Column(db.Float, nullable=False)
+    total_amount = db.Column(db.Float, nullable=False)
+    executed_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
+    note = db.Column(db.String(255))
+
+
+# === Fiyat Güncellemeleri ===
+class InvestmentPrice(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    asset_id = db.Column(db.Integer, db.ForeignKey('investment_asset.id'), nullable=False)
+    price = db.Column(db.Float, nullable=False)
+    source = db.Column(db.String(120))
+    recorded_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)

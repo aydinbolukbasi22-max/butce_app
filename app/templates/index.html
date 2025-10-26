@@ -3,19 +3,29 @@
 <h2 class="fw-bold mb-4">Finans Özeti</h2>
 
 <div class="row g-4 mb-4">
-  <div class="col-md-4">
+  <div class="col-xl-3 col-md-6">
     <div class="card p-3 text-bg-success bg-opacity-75">
       <h6>Toplam Gelir</h6><h3>{{ total_income }} TL</h3>
     </div>
   </div>
-  <div class="col-md-4">
+  <div class="col-xl-3 col-md-6">
     <div class="card p-3 text-bg-danger bg-opacity-75">
       <h6>Toplam Gider</h6><h3>{{ total_expense }} TL</h3>
     </div>
   </div>
-  <div class="col-md-4">
+  <div class="col-xl-3 col-md-6">
     <div class="card p-3 text-bg-info bg-opacity-75">
       <h6>Kalan Bütçe</h6><h3>{{ balance }} TL</h3>
+    </div>
+  </div>
+  <div class="col-xl-3 col-md-6">
+    <div class="card p-3 text-bg-dark bg-opacity-75">
+      <h6>Portföy Değeri</h6>
+      <h3>{{ '%.2f'|format(total_investment_value) }} TL</h3>
+      <div class="small text-light">Maliyet: {{ '%.2f'|format(total_investment_cost) }} TL</div>
+      <div class="small {% if total_investment_gain >= 0 %}text-success{% else %}text-danger{% endif %}">
+        Kar/Zarar: {{ '%.2f'|format(total_investment_gain) }} TL
+      </div>
     </div>
   </div>
 </div>
