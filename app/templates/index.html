@@ -91,16 +91,89 @@
   <div class="table-responsive">
     <table class="table align-middle">
       <thead class="table-light">
-        <tr><th>Tür</th><th>Kategori</th><th>Tutar</th><th>Tarih</th><th>Not</th></tr>
+        <tr>
+          <th>Tür</th>
+          <th>Kategori</th>
+          <th>Tutar</th>
+          <th>Tarih</th>
+          <th>Not</th>
+          <th class="text-end">İşlemler</th>
+        </tr>
       </thead>
       <tbody>
         {% for t in transactions %}
-        <tr><td>{{ t.type }}</td><td>{{ t.category }}</td><td>{{ t.amount }}</td><td>{{ t.date.strftime('%d.%m.%Y') }}</td><td>{{ t.note }}</td></tr>
+        <tr>
+          <td>{{ t.type }}</td>
+          <td>{{ t.category }}</td>
+          <td>{{ t.amount }}</td>
+          <td>{{ t.date.strftime('%d.%m.%Y') }}</td>
+          <td>{{ t.note }}</td>
+          <td class="text-end">
+            <div class="btn-group btn-group-sm" role="group">
+              <button class="btn btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#transactionEditModal{{ t.id }}">Düzenle</button>
+              <form action="{{ url_for('main.transaction_delete', transaction_id=t.id) }}" method="POST" onsubmit="return confirm('Kaydı silmek istediğinizden emin misiniz?');">
+                <button class="btn btn-outline-danger">Sil</button>
+              </form>
+            </div>
+          </td>
+        </tr>
         {% else %}
-        <tr><td colspan="5" class="text-center text-muted">Kayıt yok.</td></tr>
+        <tr><td colspan="6" class="text-center text-muted">Kayıt yok.</td></tr>
         {% endfor %}
       </tbody>
     </table>
   </div>
 </div>
+{% for t in transactions %}
+<div class="modal fade" id="transactionEditModal{{ t.id }}" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog">
+    <form class="modal-content" method="POST" action="{{ url_for('main.transaction_update', transaction_id=t.id) }}">
+      <div class="modal-header">
+        <h5 class="modal-title">Kaydı Düzenle</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+      </div>
+      <div class="modal-body">
+        <div class="row g-2">
+          <div class="col-md-6">
+            <label class="form-label">Tür</label>
+            <select name="type" class="form-select" required>
+              <option value="Gelir" {% if t.type == 'Gelir' %}selected{% endif %}>Gelir</option>
+              <option value="Gider" {% if t.type == 'Gider' %}selected{% endif %}>Gider</option>
+            </select>
+          </div>
+          <div class="col-md-6">
+            <label class="form-label">Kategori</label>
+            <input type="text" name="category" class="form-control" value="{{ t.category }}" required>
+          </div>
+          <div class="col-md-6">
+            <label class="form-label">Tutar</label>
+            <input type="number" step="0.01" name="amount" class="form-control" value="{{ '%.2f'|format(t.amount) }}" required>
+          </div>
+          <div class="col-md-6">
+            <label class="form-label">Tarih</label>
+            <input type="datetime-local" name="date" class="form-control" value="{{ t.date.strftime('%Y-%m-%dT%H:%M') }}">
+          </div>
+          <div class="col-12">
+            <label class="form-label">Cüzdan</label>
+            <select name="wallet_id" class="form-select">
+              <option value="">Seçilmedi</option>
+              {% for wallet in wallets %}
+              <option value="{{ wallet.id }}" {% if t.wallet_id == wallet.id %}selected{% endif %}>{{ wallet.name }}</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div class="col-12">
+            <label class="form-label">Not</label>
+            <input type="text" name="note" class="form-control" value="{{ t.note }}">
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-primary">Kaydet</button>
+        <button type="button" class="btn btn-light" data-bs-dismiss="modal">Vazgeç</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endfor %}
 {% endblock %}

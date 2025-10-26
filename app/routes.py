@@ -18,6 +18,57 @@ from app.models import (
 
 main = Blueprint('main', __name__)
 
+
+def _adjust_wallet_balance(wallet: Wallet | None, transaction_type: str, amount: float, direction: int = 1) -> None:
+    if not wallet:
+        return
+    sign = 1 if transaction_type == 'Gelir' else -1
+    wallet.balance = (wallet.balance or 0) + direction * sign * amount
+
+
+def _adjust_wallet_for_investment_transaction(wallet: Wallet | None, transaction: InvestmentTransaction, direction: int = 1) -> None:
+    if not wallet:
+        return
+    if transaction.action == 'BUY':
+        wallet.balance = (wallet.balance or 0) - direction * transaction.total_amount
+    else:
+        wallet.balance = (wallet.balance or 0) + direction * transaction.total_amount
+
+
+def _recalculate_position(position: InvestmentPosition | None) -> None:
+    if not position:
+        return
+
+    transactions = (InvestmentTransaction.query
+                    .filter_by(position_id=position.id)
+                    .order_by(InvestmentTransaction.executed_at.asc(), InvestmentTransaction.id.asc())
+                    .all())
+
+    quantity = 0.0
+    total_cost = 0.0
+    average_price = 0.0
+
+    for tx in transactions:
+        if tx.action == 'BUY':
+            total_cost += tx.quantity * tx.price
+            quantity += tx.quantity
+            average_price = total_cost / quantity if quantity else 0.0
+        else:
+            sell_qty = min(tx.quantity, quantity)
+            if sell_qty <= 0:
+                continue
+            total_cost -= average_price * sell_qty
+            quantity -= sell_qty
+            if quantity <= 0:
+                quantity = 0.0
+                total_cost = 0.0
+                average_price = 0.0
+            else:
+                average_price = total_cost / quantity if quantity else 0.0
+
+    position.quantity = quantity
+    position.average_price = average_price
+
 @main.app_context_processor
 def inject_now():
     return {'now': datetime.now}
@@ -193,6 +244,11 @@ def yatirimlar():
                  .order_by(InvestmentPosition.created_at.desc())
                  .all())
 
+    investment_transactions = (InvestmentTransaction.query
+                               .filter_by(user_id=current_user.id)
+                               .order_by(InvestmentTransaction.executed_at.desc(), InvestmentTransaction.id.desc())
+                               .all())
+
     position_rows = []
     total_cost = 0.0
     total_value = 0.0
@@ -219,10 +275,147 @@ def yatirimlar():
         assets=assets,
         wallets=wallets,
         positions=position_rows,
+        raw_positions=positions,
+        investment_transactions=investment_transactions,
         total_value=total_value,
         total_cost=total_cost,
         total_gain=total_gain
     )
+
+
+@main.route('/yatirim/varlik/<int:asset_id>/update', methods=['POST'])
+@login_required
+def yatirim_varlik_guncelle(asset_id: int):
+    asset = InvestmentAsset.query.filter_by(id=asset_id, user_id=current_user.id).first_or_404()
+    asset.symbol = request.form['symbol'].upper().strip()
+    asset.name = request.form['name'].strip()
+    asset.category = request.form.get('category', '').strip() or None
+    asset.currency = request.form.get('currency', asset.currency).strip() or asset.currency
+    db.session.commit()
+    flash('Varlık güncellendi.', 'success')
+    return redirect(url_for('main.yatirimlar'))
+
+
+@main.route('/yatirim/varlik/<int:asset_id>/delete', methods=['POST'])
+@login_required
+def yatirim_varlik_sil(asset_id: int):
+    asset = InvestmentAsset.query.filter_by(id=asset_id, user_id=current_user.id).first_or_404()
+
+    for position in list(asset.positions):
+        wallet = position.wallet
+        for tx in list(position.transactions):
+            _adjust_wallet_for_investment_transaction(wallet, tx, direction=-1)
+        db.session.delete(position)
+
+    db.session.delete(asset)
+    db.session.commit()
+    flash('Varlık silindi.', 'info')
+    return redirect(url_for('main.yatirimlar'))
+
+
+@main.route('/yatirim/pozisyon/<int:position_id>/update', methods=['POST'])
+@login_required
+def yatirim_pozisyon_guncelle(position_id: int):
+    position = InvestmentPosition.query.filter_by(id=position_id, user_id=current_user.id).first_or_404()
+
+    new_asset_id = int(request.form['asset_id'])
+    new_quantity = float(request.form['quantity'])
+    new_average_price = float(request.form['average_price'])
+    new_wallet_id = request.form.get('wallet_id')
+
+    new_asset = InvestmentAsset.query.filter_by(id=new_asset_id, user_id=current_user.id).first_or_404()
+
+    old_wallet = position.wallet
+    new_wallet = None
+    if new_wallet_id:
+        new_wallet = Wallet.query.filter_by(id=int(new_wallet_id), user_id=current_user.id).first_or_404()
+
+    if old_wallet != new_wallet:
+        for tx in position.transactions:
+            _adjust_wallet_for_investment_transaction(old_wallet, tx, direction=-1)
+            _adjust_wallet_for_investment_transaction(new_wallet, tx, direction=1)
+
+    position.asset = new_asset
+    position.quantity = new_quantity
+    position.average_price = new_average_price
+    position.wallet = new_wallet
+
+    db.session.commit()
+    flash('Pozisyon güncellendi.', 'success')
+    return redirect(url_for('main.yatirimlar'))
+
+
+@main.route('/yatirim/pozisyon/<int:position_id>/delete', methods=['POST'])
+@login_required
+def yatirim_pozisyon_sil(position_id: int):
+    position = InvestmentPosition.query.filter_by(id=position_id, user_id=current_user.id).first_or_404()
+    wallet = position.wallet
+    for tx in list(position.transactions):
+        _adjust_wallet_for_investment_transaction(wallet, tx, direction=-1)
+    db.session.delete(position)
+    db.session.commit()
+    flash('Pozisyon silindi.', 'info')
+    return redirect(url_for('main.yatirimlar'))
+
+
+@main.route('/yatirim/islem/<int:transaction_id>/update', methods=['POST'])
+@login_required
+def yatirim_islem_guncelle(transaction_id: int):
+    investment_transaction = (InvestmentTransaction.query
+                               .filter_by(id=transaction_id, user_id=current_user.id)
+                               .first_or_404())
+
+    old_position = investment_transaction.position
+    old_wallet = old_position.wallet if old_position else None
+    _adjust_wallet_for_investment_transaction(old_wallet, investment_transaction, direction=-1)
+
+    new_position_id = int(request.form['position_id'])
+    new_action = request.form['action']
+    new_quantity = float(request.form['quantity'])
+    new_price = float(request.form['price'])
+    executed_at_str = request.form.get('executed_at')
+    new_note = request.form.get('note', '').strip() or None
+
+    new_position = InvestmentPosition.query.filter_by(id=new_position_id, user_id=current_user.id).first_or_404()
+
+    investment_transaction.position = new_position
+    investment_transaction.action = new_action
+    investment_transaction.quantity = new_quantity
+    investment_transaction.price = new_price
+    investment_transaction.total_amount = new_price * new_quantity
+    if executed_at_str:
+        investment_transaction.executed_at = datetime.strptime(executed_at_str, '%Y-%m-%dT%H:%M')
+    investment_transaction.note = new_note
+
+    new_wallet = new_position.wallet
+    _adjust_wallet_for_investment_transaction(new_wallet, investment_transaction, direction=1)
+
+    db.session.flush()
+    _recalculate_position(old_position)
+    if new_position.id != (old_position.id if old_position else None):
+        _recalculate_position(new_position)
+    db.session.commit()
+    flash('Yatırım işlemi güncellendi.', 'success')
+    return redirect(url_for('main.yatirimlar'))
+
+
+@main.route('/yatirim/islem/<int:transaction_id>/delete', methods=['POST'])
+@login_required
+def yatirim_islem_sil(transaction_id: int):
+    investment_transaction = (InvestmentTransaction.query
+                               .filter_by(id=transaction_id, user_id=current_user.id)
+                               .first_or_404())
+
+    position = investment_transaction.position
+    wallet = position.wallet if position else None
+    _adjust_wallet_for_investment_transaction(wallet, investment_transaction, direction=-1)
+
+    db.session.delete(investment_transaction)
+    db.session.flush()
+    _recalculate_position(position)
+    db.session.commit()
+    flash('Yatırım işlemi silindi.', 'info')
+    return redirect(url_for('main.yatirimlar'))
 
 # === Grafikler ===
 @main.route('/grafikler')
@@ -294,6 +487,58 @@ def ekle():
         db.session.commit()
         return redirect(url_for('main.index'))
     return render_template('ekle.html', wallets=wallets)
+
+
+@main.route('/transaction/<int:transaction_id>/update', methods=['POST'])
+@login_required
+def transaction_update(transaction_id: int):
+    transaction = (Transaction.query
+                   .filter_by(id=transaction_id, user_id=current_user.id)
+                   .first_or_404())
+
+    old_wallet = transaction.wallet
+    _adjust_wallet_balance(old_wallet, transaction.type, transaction.amount, direction=-1)
+
+    new_type = request.form['type']
+    new_category = request.form['category']
+    new_amount = float(request.form['amount'])
+    new_date_str = request.form.get('date')
+    new_note = request.form.get('note', '')
+    new_wallet_id = request.form.get('wallet_id')
+
+    transaction.type = new_type
+    transaction.category = new_category
+    transaction.amount = new_amount
+    transaction.note = new_note
+
+    if new_date_str:
+        transaction.date = datetime.strptime(new_date_str, '%Y-%m-%dT%H:%M')
+
+    if new_wallet_id:
+        transaction.wallet = (Wallet.query
+                              .filter_by(id=int(new_wallet_id), user_id=current_user.id)
+                              .first_or_404())
+    else:
+        transaction.wallet = None
+
+    _adjust_wallet_balance(transaction.wallet, transaction.type, transaction.amount, direction=1)
+    db.session.commit()
+    flash('Kayıt güncellendi.', 'success')
+    return redirect(url_for('main.index'))
+
+
+@main.route('/transaction/<int:transaction_id>/delete', methods=['POST'])
+@login_required
+def transaction_delete(transaction_id: int):
+    transaction = (Transaction.query
+                   .filter_by(id=transaction_id, user_id=current_user.id)
+                   .first_or_404())
+
+    _adjust_wallet_balance(transaction.wallet, transaction.type, transaction.amount, direction=-1)
+    db.session.delete(transaction)
+    db.session.commit()
+    flash('Kayıt silindi.', 'info')
+    return redirect(url_for('main.index'))
 
 # === Hedef İşlemleri ===
 @main.route('/hedef', methods=['GET', 'POST'])
@@ -424,6 +669,35 @@ def cuzdanlar():
 
     wallets = Wallet.query.filter_by(user_id=current_user.id).all()
     return render_template('cuzdanlar.html', wallets=wallets)
+
+
+@main.route('/cuzdan/<int:wallet_id>/update', methods=['POST'])
+@login_required
+def cuzdan_guncelle(wallet_id: int):
+    wallet = Wallet.query.filter_by(id=wallet_id, user_id=current_user.id).first_or_404()
+    wallet.name = request.form['name']
+    wallet.currency = request.form.get('currency', wallet.currency)
+    balance_value = request.form.get('balance')
+    if balance_value is not None and balance_value != '':
+        wallet.balance = float(balance_value)
+    db.session.commit()
+    flash('Cüzdan güncellendi.', 'success')
+    return redirect(url_for('main.cuzdanlar'))
+
+
+@main.route('/cuzdan/<int:wallet_id>/delete', methods=['POST'])
+@login_required
+def cuzdan_sil(wallet_id: int):
+    wallet = Wallet.query.filter_by(id=wallet_id, user_id=current_user.id).first_or_404()
+
+    positions = InvestmentPosition.query.filter_by(user_id=current_user.id, wallet_id=wallet.id).all()
+    for position in positions:
+        position.wallet_id = None
+
+    db.session.delete(wallet)
+    db.session.commit()
+    flash('Cüzdan silindi.', 'info')
+    return redirect(url_for('main.cuzdanlar'))
 
 # === Hesaplar Arası Transfer ===
 @main.route('/transfer', methods=['GET', 'POST'])

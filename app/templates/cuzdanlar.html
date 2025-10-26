@@ -15,13 +15,14 @@
     </div>
   </form>
 
-  <table class="table table-striped">
+  <table class="table table-striped align-middle">
     <thead>
       <tr>
         <th>Ad</th>
         <th>Bakiye</th>
         <th>Para Birimi</th>
         <th>Oluşturulma</th>
+        <th class="text-end">İşlemler</th>
       </tr>
     </thead>
     <tbody>
@@ -31,11 +32,53 @@
         <td>{{ "%.2f"|format(w.balance) }}</td>
         <td>{{ w.currency }}</td>
         <td>{{ w.created_at.strftime('%d.%m.%Y') }}</td>
+        <td class="text-end">
+          <div class="btn-group btn-group-sm" role="group">
+            <button class="btn btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#walletEditModal{{ w.id }}">Düzenle</button>
+            <form method="POST" action="{{ url_for('main.cuzdan_sil', wallet_id=w.id) }}" onsubmit="return confirm('Cüzdanı silmek istediğinize emin misiniz?');">
+              <button class="btn btn-outline-danger">Sil</button>
+            </form>
+          </div>
+        </td>
       </tr>
       {% else %}
-      <tr><td colspan="4" class="text-center text-muted">Henüz cüzdan eklenmemiş</td></tr>
+      <tr><td colspan="5" class="text-center text-muted">Henüz cüzdan eklenmemiş</td></tr>
       {% endfor %}
     </tbody>
   </table>
 </div>
+{% for w in wallets %}
+<div class="modal fade" id="walletEditModal{{ w.id }}" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog">
+    <form class="modal-content" method="POST" action="{{ url_for('main.cuzdan_guncelle', wallet_id=w.id) }}">
+      <div class="modal-header">
+        <h5 class="modal-title">Cüzdanı Düzenle</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+      </div>
+      <div class="modal-body">
+        <div class="mb-3">
+          <label class="form-label">Ad</label>
+          <input type="text" name="name" class="form-control" value="{{ w.name }}" required>
+        </div>
+        <div class="mb-3">
+          <label class="form-label">Bakiye</label>
+          <input type="number" step="0.01" name="balance" class="form-control" value="{{ '%.2f'|format(w.balance) }}">
+        </div>
+        <div class="mb-3">
+          <label class="form-label">Para Birimi</label>
+          <select name="currency" class="form-select">
+            <option value="TRY" {% if w.currency == 'TRY' %}selected{% endif %}>TRY (₺)</option>
+            <option value="USD" {% if w.currency == 'USD' %}selected{% endif %}>USD ($)</option>
+            <option value="EUR" {% if w.currency == 'EUR' %}selected{% endif %}>EUR (€)</option>
+          </select>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-primary">Kaydet</button>
+        <button type="button" class="btn btn-light" data-bs-dismiss="modal">Vazgeç</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endfor %}
 {% endblock %}
