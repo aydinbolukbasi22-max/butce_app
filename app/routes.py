@@ -8,6 +8,7 @@ from typing import Dict, Iterable, List, Tuple
 from app import db
 from app.models import (
     Transaction,
+    User,
     Wallet,
     Goal,
     GoalTransfer,
@@ -1264,3 +1265,425 @@ def export_goal_transfers_csv():
     header = ['ID', 'Hedef ID', 'Tutar', 'Tarih', 'Not']
     rows = [[t.id, t.goal_id, t.amount, t.date.strftime('%Y-%m-%d'), t.note or ''] for t in q.all()]
     return _csv_response('hedef_aktarimlari.csv', header, rows)
+
+
+@main.route('/export/budgets.csv')
+@login_required
+def export_budgets_csv():
+    budgets = CategoryBudget.query.filter_by(user_id=current_user.id).all()
+    header = ['ID', 'Kategori', 'Periyot', 'Limit', 'Para Birimi', 'Uyarı Eşiği']
+    rows = [[b.id, b.category, b.period, b.limit_amount, b.currency, b.warning_threshold] for b in budgets]
+    return _csv_response('butceler.csv', header, rows)
+
+
+@main.route('/export/portfolio.csv')
+@login_required
+def export_portfolio_csv():
+    positions = InvestmentPosition.query.filter_by(user_id=current_user.id).all()
+    header = ['Pozisyon ID', 'Varlık', 'Miktar', 'Ort. Maliyet', 'Cüzdan']
+    rows = []
+    for pos in positions:
+        rows.append([
+            pos.id,
+            pos.asset.symbol if pos.asset else '',
+            pos.quantity,
+            pos.average_price,
+            pos.wallet.name if pos.wallet else '',
+        ])
+    return _csv_response('portfoy.csv', header, rows)
+
+
+@main.route('/ongoruler')
+@login_required
+def ongoruler():
+    pref = _get_user_preference()
+    base_currency = pref.base_currency
+    transactions = (Transaction.query
+                    .filter_by(user_id=current_user.id)
+                    .order_by(Transaction.date.desc())
+                    .all())
+    forecast = _generate_cashflow_forecast(transactions, base_currency)
+    net_daily = max(forecast['daily_income'] - forecast['daily_expense'], 0)
+    goals = Goal.query.filter_by(user_id=current_user.id).all()
+    goal_projection = _project_goal_progress(goals, net_daily)
+    budgets = CategoryBudget.query.filter_by(user_id=current_user.id, is_active=True).all()
+    budget_usage = _calculate_budget_usage(transactions, budgets, base_currency)
+    investment_metrics = _build_portfolio_metrics(base_currency, store_snapshot=False)
+    recurring = (RecurringTransaction.query
+                 .filter_by(user_id=current_user.id, is_active=True)
+                 .order_by(RecurringTransaction.next_run.asc())
+                 .all())
+    return render_template(
+        'insights.html',
+        forecast=forecast,
+        goal_projection=goal_projection,
+        budget_usage=budget_usage,
+        investment_metrics=investment_metrics,
+        recurring=recurring,
+        base_currency=base_currency,
+    )
+
+
+@main.route('/entegrasyonlar', methods=['GET', 'POST'])
+@login_required
+def entegrasyonlar():
+    accounts = (LinkedAccount.query
+                .filter_by(user_id=current_user.id)
+                .order_by(LinkedAccount.created_at.desc())
+                .all())
+    imported = 0
+    errors: List[str] = []
+    if request.method == 'POST':
+        form_type = request.form.get('form_type')
+        try:
+            if form_type == 'account':
+                provider = request.form['provider'].strip()
+                account_name = request.form['account_name'].strip()
+                account_number = request.form.get('account_number', '').strip() or None
+                currency = request.form.get('currency', 'TRY').strip().upper()
+                account = LinkedAccount(
+                    user_id=current_user.id,
+                    provider=provider,
+                    account_name=account_name,
+                    account_number=account_number,
+                    currency=currency,
+                )
+                db.session.add(account)
+                db.session.commit()
+                flash('Bağlı hesap oluşturuldu.', 'success')
+                return redirect(url_for('main.entegrasyonlar'))
+            elif form_type == 'delete_account':
+                account_id = int(request.form['account_id'])
+                account = LinkedAccount.query.filter_by(id=account_id, user_id=current_user.id).first_or_404()
+                LinkedTransaction.query.filter_by(account_id=account.id).delete()
+                db.session.delete(account)
+                db.session.commit()
+                flash('Bağlı hesap ve ilişkili hareketler silindi.', 'warning')
+                return redirect(url_for('main.entegrasyonlar'))
+            elif form_type == 'import':
+                account_id = int(request.form['account_id'])
+                wallet_id = request.form.get('wallet_id')
+                create_transactions = request.form.get('create_transactions') == 'on'
+                upload = request.files.get('csv_file')
+                if not upload or upload.filename == '':
+                    raise ValueError('Lütfen içe aktarılacak bir CSV dosyası seçin.')
+                account = LinkedAccount.query.filter_by(id=account_id, user_id=current_user.id).first_or_404()
+                content = upload.read().decode('utf-8-sig')
+                reader = csv.DictReader(StringIO(content))
+                wallet = None
+                if wallet_id:
+                    wallet = Wallet.query.filter_by(id=int(wallet_id), user_id=current_user.id).first()
+                for row in reader:
+                    try:
+                        amount = float(row.get('amount') or row.get('tutar') or 0)
+                        raw_type = (row.get('type') or row.get('tur') or 'Gider').strip().lower()
+                        tx_type = 'Gelir' if raw_type in ('gelir', 'income', 'deposit') else 'Gider'
+                        category = row.get('category') or row.get('kategori') or 'Genel'
+                        description = row.get('description') or row.get('aciklama') or ''
+                        date_str = row.get('date') or row.get('tarih')
+                        occurred_at = datetime.strptime(date_str, '%Y-%m-%d') if date_str else datetime.utcnow()
+                        external_id = row.get('id') or row.get('external_id')
+
+                        linked = LinkedTransaction(
+                            account_id=account.id,
+                            external_id=external_id,
+                            type=tx_type,
+                            category=category,
+                            amount=amount,
+                            currency=account.currency,
+                            occurred_at=occurred_at,
+                            description=description,
+                        )
+                        db.session.add(linked)
+
+                        if create_transactions:
+                            trx = Transaction(
+                                user_id=current_user.id,
+                                wallet_id=wallet.id if wallet else None,
+                                type=tx_type,
+                                category=category,
+                                amount=amount,
+                                date=occurred_at,
+                                note=f"{description} (İçe aktarım)"
+                            )
+                            db.session.add(trx)
+                            db.session.flush()
+                            _adjust_wallet_balance(wallet, tx_type, amount, direction=1)
+                            if tx_type == 'Gelir':
+                                _apply_goal_rules(trx)
+                        imported += 1
+                    except Exception as import_err:
+                        errors.append(str(import_err))
+                account.last_sync_at = datetime.utcnow()
+                db.session.commit()
+                if imported:
+                    flash(f'{imported} hareket içe aktarıldı.', 'success')
+                    _create_notification(
+                        'İçe Aktarım Tamamlandı',
+                        f'{account.account_name} hesabından {imported} hareket başarıyla içe aktarıldı.',
+                        dedupe_key=f'import-{account.id}'
+                    )
+                if errors:
+                    flash('Bazı satırlar içe aktarılamadı: ' + '; '.join(errors[:3]), 'warning')
+                return redirect(url_for('main.entegrasyonlar'))
+        except Exception as exc:
+            db.session.rollback()
+            flash(str(exc), 'danger')
+    wallets = Wallet.query.filter_by(user_id=current_user.id).all()
+    return render_template('integrations.html', accounts=accounts, wallets=wallets)
+
+
+@main.route('/bildirimler', methods=['GET', 'POST'])
+@login_required
+def bildirimler():
+    pref = _get_notification_pref()
+    notifications = (Notification.query
+                     .filter_by(user_id=current_user.id)
+                     .order_by(Notification.created_at.desc())
+                     .all())
+    if request.method == 'POST':
+        action = request.form.get('action')
+        if action == 'read_all':
+            Notification.query.filter_by(user_id=current_user.id, is_read=False).update({'is_read': True})
+            db.session.commit()
+            flash('Tüm bildirimler okundu olarak işaretlendi.', 'success')
+            return redirect(url_for('main.bildirimler'))
+        if action == 'preferences':
+            pref.email_enabled = 'email_enabled' in request.form
+            pref.sms_enabled = 'sms_enabled' in request.form
+            pref.push_enabled = 'push_enabled' in request.form
+            threshold_value = request.form.get('budget_threshold')
+            if threshold_value:
+                try:
+                    percent = float(threshold_value)
+                    pref.budget_threshold = max(0.1, min(percent / 100.0, 1.0))
+                except ValueError:
+                    pass
+            pref.goal_reminders_enabled = 'goal_reminders_enabled' in request.form
+            db.session.commit()
+            flash('Bildirim tercihleri güncellendi.', 'success')
+            return redirect(url_for('main.bildirimler'))
+    return render_template('notifications.html', notifications=notifications, pref=pref)
+
+
+@main.route('/bildirimler/<int:notification_id>/okundu', methods=['POST'])
+@login_required
+def bildirim_okundu(notification_id: int):
+    notification = Notification.query.filter_by(id=notification_id, user_id=current_user.id).first_or_404()
+    notification.is_read = True
+    db.session.commit()
+    return redirect(url_for('main.bildirimler'))
+
+
+@main.route('/guvenlik', methods=['GET', 'POST'])
+@login_required
+def guvenlik():
+    setting = _ensure_security_setting()
+    secret_display = None
+    backup_codes: List[str] = []
+    if request.method == 'POST':
+        form_type = request.form.get('form_type')
+        if form_type == 'prepare_totp':
+            if not setting.totp_secret:
+                setting.totp_secret = base64.b32encode(secrets.token_bytes(20)).decode('utf-8').rstrip('=')
+            secret_display = setting.totp_secret
+            db.session.commit()
+        elif form_type == 'verify_totp':
+            code = request.form.get('verification_code', '')
+            if _verify_totp(setting.totp_secret, code):
+                setting.is_totp_enabled = True
+                if not setting.backup_codes:
+                    backup_codes = _generate_backup_codes()
+                    setting.backup_codes = '\n'.join(backup_codes)
+                db.session.commit()
+                flash('İki aşamalı doğrulama etkinleştirildi.', 'success')
+                return redirect(url_for('main.guvenlik'))
+            else:
+                flash('Doğrulama kodu geçersiz.', 'danger')
+                secret_display = setting.totp_secret
+        elif form_type == 'disable_totp':
+            setting.is_totp_enabled = False
+            setting.totp_secret = None
+            setting.backup_codes = None
+            db.session.commit()
+            flash('İki aşamalı doğrulama kapatıldı.', 'info')
+            return redirect(url_for('main.guvenlik'))
+        elif form_type == 'regenerate_backup':
+            backup_codes = _generate_backup_codes()
+            setting.backup_codes = '\n'.join(backup_codes)
+            db.session.commit()
+            flash('Yedek kodlar yenilendi.', 'success')
+    if not backup_codes and setting.backup_codes:
+        backup_codes = setting.backup_codes.splitlines()
+    otpauth_url = None
+    if setting.totp_secret:
+        issuer = 'ButceApp'
+        otpauth_url = (
+            f"otpauth://totp/{issuer}:{current_user.username}?secret={setting.totp_secret}&issuer={issuer}&algorithm=SHA1&digits=6&period=30"
+        )
+    return render_template(
+        'security.html',
+        setting=setting,
+        secret_display=secret_display,
+        backup_codes=backup_codes,
+        otpauth_url=otpauth_url,
+    )
+
+
+@main.route('/paylasim', methods=['GET', 'POST'])
+@login_required
+def paylasim():
+    pref = _get_user_preference()
+    base_currency = pref.base_currency
+    if request.method == 'POST':
+        action = request.form.get('action')
+        if action == 'invite':
+            username = request.form['username'].strip()
+            role = request.form.get('role', 'goruntule')
+            user = User.query.filter_by(username=username).first()
+            if not user:
+                flash('Kullanıcı bulunamadı.', 'danger')
+            elif user.id == current_user.id:
+                flash('Kendinize paylaşım yapamazsınız.', 'warning')
+            else:
+                shared = SharedAccess.query.filter_by(owner_id=current_user.id, member_id=user.id).first()
+                if not shared:
+                    shared = SharedAccess(owner_id=current_user.id, member_id=user.id, role=role)
+                    db.session.add(shared)
+                    db.session.commit()
+                    flash(f"{username} kullanıcısına erişim izni verildi.", 'success')
+                else:
+                    shared.role = role
+                    db.session.commit()
+                    flash('Paylaşım rolü güncellendi.', 'info')
+            return redirect(url_for('main.paylasim'))
+        elif action == 'remove':
+            share_id = int(request.form['share_id'])
+            share = SharedAccess.query.filter_by(id=share_id, owner_id=current_user.id).first_or_404()
+            db.session.delete(share)
+            db.session.commit()
+            flash('Paylaşım kaldırıldı.', 'info')
+            return redirect(url_for('main.paylasim'))
+    shares_out = SharedAccess.query.filter_by(owner_id=current_user.id).all()
+    shares_in = SharedAccess.query.filter_by(member_id=current_user.id).all()
+    selected_owner_id = request.args.get('owner_id', type=int)
+    owner_summary = None
+    if selected_owner_id:
+        if selected_owner_id in _accessible_user_ids(include_self=True):
+            owner_summary = _shared_summary(selected_owner_id, base_currency)
+        else:
+            flash('Bu kullanıcının verilerine erişim yetkiniz yok.', 'danger')
+    return render_template(
+        'collaboration.html',
+        shares_out=shares_out,
+        shares_in=shares_in,
+        owner_summary=owner_summary,
+        base_currency=base_currency,
+    )
+
+
+@main.route('/gelistirici', methods=['GET', 'POST'])
+@login_required
+def gelistirici():
+    tokens = (ApiToken.query
+              .filter_by(user_id=current_user.id)
+              .order_by(ApiToken.created_at.desc())
+              .all())
+    new_token_value = None
+    if request.method == 'POST':
+        form_type = request.form.get('form_type')
+        if form_type == 'create':
+            name = request.form['name'].strip() or f'Anahtar-{datetime.utcnow().strftime("%Y%m%d%H%M")}'
+            raw_token = secrets.token_hex(16)
+            token = ApiToken(
+                user_id=current_user.id,
+                name=name,
+                token_hash=generate_password_hash(raw_token),
+            )
+            db.session.add(token)
+            db.session.commit()
+            new_token_value = raw_token
+            flash('Yeni API anahtarı oluşturuldu. Anahtarı güvenli bir yerde saklayın.', 'success')
+        elif form_type == 'revoke':
+            token_id = int(request.form['token_id'])
+            token = ApiToken.query.filter_by(id=token_id, user_id=current_user.id).first_or_404()
+            token.is_active = False
+            db.session.commit()
+            flash('API anahtarı pasifleştirildi.', 'info')
+            return redirect(url_for('main.gelistirici'))
+    return render_template('developer.html', tokens=tokens, new_token_value=new_token_value)
+
+
+@main.route('/api/v1/summary')
+def api_summary():
+    api_key = request.headers.get('X-API-KEY') or request.args.get('api_key')
+    if not api_key:
+        return make_response(jsonify({'error': 'API anahtarı gerekli'}), 401)
+    token_entry = None
+    for token in ApiToken.query.filter_by(is_active=True).all():
+        if token.verify_token(api_key):
+            token_entry = token
+            break
+    if not token_entry:
+        return make_response(jsonify({'error': 'API anahtarı geçersiz'}), 403)
+
+    token_entry.last_used_at = datetime.utcnow()
+    db.session.commit()
+
+    user_id = token_entry.user_id
+    pref = UserPreference.query.filter_by(user_id=user_id).first()
+    base_currency = pref.base_currency if pref else 'TRY'
+    rates = _get_rate_map()
+
+    transactions = Transaction.query.filter_by(user_id=user_id).all()
+    total_income = 0.0
+    total_expense = 0.0
+    for tx in transactions:
+        wallet_currency = tx.wallet.currency if tx.wallet else base_currency
+        amount = _convert_currency(tx.amount, wallet_currency, base_currency, rates)
+        if tx.type == 'Gelir':
+            total_income += amount
+        else:
+            total_expense += amount
+
+    wallets = Wallet.query.filter_by(user_id=user_id).all()
+    goals = Goal.query.filter_by(user_id=user_id).all()
+    positions = InvestmentPosition.query.filter_by(user_id=user_id).all()
+
+    response = {
+        'user_id': user_id,
+        'base_currency': base_currency,
+        'totals': {
+            'income': total_income,
+            'expense': total_expense,
+            'balance': total_income - total_expense,
+        },
+        'wallets': [
+            {
+                'id': w.id,
+                'name': w.name,
+                'balance': w.balance,
+                'currency': w.currency,
+            }
+            for w in wallets
+        ],
+        'goals': [
+            {
+                'id': g.id,
+                'name': g.name,
+                'target': g.target_amount,
+                'current': g.current_amount,
+            }
+            for g in goals
+        ],
+        'investments': [
+            {
+                'position_id': p.id,
+                'asset': p.asset.symbol if p.asset else None,
+                'quantity': p.quantity,
+                'average_price': p.average_price,
+            }
+            for p in positions
+        ],
+    }
+    return jsonify(response)
