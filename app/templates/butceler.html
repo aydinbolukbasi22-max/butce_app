@@ -1,0 +1,134 @@
+{% extends "base.html" %}
+{% block content %}
+<h2 class="fw-bold mb-4">Bütçe Limitleri</h2>
+
+<div class="row g-4">
+  <div class="col-lg-5">
+    <div class="card">
+      <div class="card-header">Yeni Bütçe Tanımla</div>
+      <div class="card-body">
+        <form method="POST" class="row g-3">
+          <div class="col-12">
+            <label class="form-label">Kategori</label>
+            <input type="text" name="category" class="form-control" required>
+          </div>
+          <div class="col-md-6">
+            <label class="form-label">Limit Tutarı</label>
+            <input type="number" step="0.01" name="limit_amount" class="form-control" required>
+          </div>
+          <div class="col-md-6">
+            <label class="form-label">Para Birimi</label>
+            <input type="text" name="currency" class="form-control" value="{{ base_currency }}">
+          </div>
+          <div class="col-md-6">
+            <label class="form-label">Dönem</label>
+            <select name="period" class="form-select">
+              <option value="aylik">Aylık</option>
+              <option value="haftalik">Haftalık</option>
+              <option value="yillik">Yıllık</option>
+            </select>
+          </div>
+          <div class="col-md-6">
+            <label class="form-label">Uyarı Eşiği (%)</label>
+            <input type="number" step="0.05" min="0" max="1" name="warning_threshold" class="form-control" value="0.8">
+          </div>
+          <div class="col-12 text-end">
+            <button class="btn btn-primary">Kaydet</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+  <div class="col-lg-7">
+    <div class="card h-100">
+      <div class="card-header">Tanımlı Bütçeler</div>
+      <div class="table-responsive">
+        <table class="table align-middle mb-0">
+          <thead class="table-light">
+            <tr>
+              <th>Kategori</th>
+              <th>Limit</th>
+              <th>Dönem</th>
+              <th>Uyarı Eşiği</th>
+              <th>Durum</th>
+              <th class="text-end">İşlemler</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for budget in budgets %}
+            <tr class="{% if not budget.is_active %}table-secondary{% endif %}">
+              <td>{{ budget.category }}</td>
+              <td>{{ '%.2f'|format(budget.limit_amount) }} {{ budget.currency }}</td>
+              <td>{{ budget.period|title }}</td>
+              <td>{{ '%.0f'|format(budget.warning_threshold * 100) }}%</td>
+              <td>
+                <span class="badge {% if budget.is_active %}bg-success{% else %}bg-secondary{% endif %}">{{ 'Aktif' if budget.is_active else 'Pasif' }}</span>
+              </td>
+              <td class="text-end">
+                <button class="btn btn-sm btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#budgetEditModal{{ budget.id }}">Düzenle</button>
+                <form class="d-inline" method="POST" action="{{ url_for('main.butce_sil', budget_id=budget.id) }}" onsubmit="return confirm('Bütçeyi silmek istediğinize emin misiniz?');">
+                  <button class="btn btn-sm btn-outline-danger">Sil</button>
+                </form>
+              </td>
+            </tr>
+            {% else %}
+            <tr>
+              <td colspan="6" class="text-center text-muted py-4">Bütçe bulunmuyor.</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+
+{% for budget in budgets %}
+<div class="modal fade" id="budgetEditModal{{ budget.id }}" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog">
+    <form class="modal-content" method="POST" action="{{ url_for('main.butce_guncelle', budget_id=budget.id) }}">
+      <div class="modal-header">
+        <h5 class="modal-title">Bütçeyi Düzenle</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+      </div>
+      <div class="modal-body">
+        <div class="row g-3">
+          <div class="col-12">
+            <label class="form-label">Kategori</label>
+            <input type="text" name="category" class="form-control" value="{{ budget.category }}" required>
+          </div>
+          <div class="col-md-6">
+            <label class="form-label">Limit Tutarı</label>
+            <input type="number" step="0.01" name="limit_amount" class="form-control" value="{{ '%.2f'|format(budget.limit_amount) }}" required>
+          </div>
+          <div class="col-md-6">
+            <label class="form-label">Para Birimi</label>
+            <input type="text" name="currency" class="form-control" value="{{ budget.currency }}">
+          </div>
+          <div class="col-md-6">
+            <label class="form-label">Dönem</label>
+            <select name="period" class="form-select">
+              <option value="aylik" {% if budget.period == 'aylik' %}selected{% endif %}>Aylık</option>
+              <option value="haftalik" {% if budget.period == 'haftalik' %}selected{% endif %}>Haftalık</option>
+              <option value="yillik" {% if budget.period == 'yillik' %}selected{% endif %}>Yıllık</option>
+            </select>
+          </div>
+          <div class="col-md-6">
+            <label class="form-label">Uyarı Eşiği (%)</label>
+            <input type="number" step="0.05" min="0" max="1" name="warning_threshold" class="form-control" value="{{ budget.warning_threshold }}">
+          </div>
+          <div class="col-12 form-check">
+            <input type="checkbox" class="form-check-input" name="is_active" id="budgetActive{{ budget.id }}" {% if budget.is_active %}checked{% endif %}>
+            <label class="form-check-label" for="budgetActive{{ budget.id }}">Aktif</label>
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-primary">Güncelle</button>
+        <button type="button" class="btn btn-light" data-bs-dismiss="modal">Vazgeç</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endfor %}
+{% endblock %}
