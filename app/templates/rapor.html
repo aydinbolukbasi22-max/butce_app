@@ -1,13 +1,134 @@
 {% extends "base.html" %}
 {% block content %}
-<h3>📤 Dışa Aktarma</h3>
-<div class="card p-3 mt-3 shadow-sm">
-  <p>Verilerini CSV olarak indir (Excel ile açabilirsin).</p>
+<h2 class="fw-bold mb-4">Raporlar ve Dışa Aktarım</h2>
+
+<div class="row g-4 mb-4">
+  <div class="col-xl-6">
+    <div class="card h-100">
+      <div class="card-header">Aylık Gelir / Gider Özeti</div>
+      <div class="card-body p-0">
+        <div class="table-responsive">
+          <table class="table align-middle mb-0">
+            <thead class="table-light">
+              <tr>
+                <th>Dönem</th>
+                <th>Gelir</th>
+                <th>Gider</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for period, values in monthly_summary.items()|sort %}
+              <tr>
+                <td>{{ period }}</td>
+                <td>{{ '%.2f'|format(values['Gelir']) }} {{ base_currency }}</td>
+                <td>{{ '%.2f'|format(values['Gider']) }} {{ base_currency }}</td>
+              </tr>
+              {% else %}
+              <tr>
+                <td colspan="3" class="text-center text-muted py-4">Özet bulunmuyor.</td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="col-xl-6">
+    <div class="card h-100">
+      <div class="card-header">Bütçe Durumu</div>
+      <div class="table-responsive">
+        <table class="table align-middle mb-0">
+          <thead class="table-light">
+            <tr>
+              <th>Kategori</th>
+              <th>Limit</th>
+              <th>Harcanan</th>
+              <th>Oran</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for item in budget_usage %}
+            <tr class="{% if item.over %}table-danger{% elif item.warning %}table-warning{% endif %}">
+              <td>{{ item.model.category }}</td>
+              <td>{{ '%.2f'|format(item.converted_limit) }} {{ base_currency }}</td>
+              <td>{{ '%.2f'|format(item.spent) }} {{ base_currency }}</td>
+              <td>{{ '%.0f'|format(item.ratio * 100) }}%</td>
+            </tr>
+            {% else %}
+            <tr>
+              <td colspan="4" class="text-center text-muted py-4">Aktif bütçe bulunmuyor.</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="card mb-4">
+  <div class="card-header">Portföy Gelişimi</div>
+  <div class="card-body p-0">
+    <div class="table-responsive">
+      <table class="table align-middle mb-0">
+        <thead class="table-light">
+          <tr>
+            <th>Tarih</th>
+            <th>Toplam Değer</th>
+            <th>Maliyet</th>
+            <th>Kar/Zarar</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for snapshot in snapshots %}
+          <tr>
+            <td>{{ snapshot.created_at.strftime('%d.%m.%Y %H:%M') }}</td>
+            <td>{{ '%.2f'|format(snapshot.total_value) }} {{ snapshot.base_currency }}</td>
+            <td>{{ '%.2f'|format(snapshot.total_cost) }} {{ snapshot.base_currency }}</td>
+            <td class="{% if snapshot.unrealized_gain >= 0 %}text-success{% else %}text-danger{% endif %}">{{ '%.2f'|format(snapshot.unrealized_gain) }} {{ snapshot.base_currency }}</td>
+          </tr>
+          {% else %}
+          <tr>
+            <td colspan="4" class="text-center text-muted py-4">Henüz portföy kaydı bulunmuyor.</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<div class="card mb-4">
+  <div class="card-header">Yaklaşan Tekrarlayan İşlemler</div>
+  <ul class="list-group list-group-flush">
+    {% for item in recurring %}
+    <li class="list-group-item d-flex justify-content-between align-items-center">
+      <div>
+        <div class="fw-semibold">{{ item.category }} ({{ item.type }})</div>
+        <small class="text-muted">{{ item.next_run.strftime('%d.%m.%Y %H:%M') }} • {{ item.amount }} {{ item.wallet.currency if item.wallet else base_currency }}</small>
+      </div>
+      <span class="badge {% if item.is_active %}bg-success{% else %}bg-secondary{% endif %}">{{ 'Aktif' if item.is_active else 'Pasif' }}</span>
+    </li>
+    {% else %}
+    <li class="list-group-item text-center text-muted">Planlanmış işlem bulunmuyor.</li>
+    {% endfor %}
+  </ul>
+</div>
+
+<div class="card p-3 shadow-sm">
+  <h5 class="mb-3">📤 Dışa Aktarım</h5>
+  <p>Verilerinizi CSV formatında dışa aktararak Excel veya başka araçlarda analiz edebilirsiniz.</p>
   <div class="d-grid gap-2">
-    <a class="btn btn-primary" href="{{ url_for('main.export_transactions_csv') }}">İşlemler (CSV)</a>
-    <a class="btn btn-primary" href="{{ url_for('main.export_wallets_csv') }}">Cüzdanlar (CSV)</a>
-    <a class="btn btn-primary" href="{{ url_for('main.export_goals_csv') }}">Hedefler (CSV)</a>
-    <a class="btn btn-primary" href="{{ url_for('main.export_goal_transfers_csv') }}">Hedef Aktarımları (CSV)</a>
+    <a class="btn btn-outline-primary" href="{{ url_for('main.export_transactions_csv') }}">İşlemler (CSV)</a>
+    <a class="btn btn-outline-primary" href="{{ url_for('main.export_wallets_csv') }}">Cüzdanlar (CSV)</a>
+    <a class="btn btn-outline-primary" href="{{ url_for('main.export_goals_csv') }}">Hedefler (CSV)</a>
+    <a class="btn btn-outline-primary" href="{{ url_for('main.export_goal_transfers_csv') }}">Hedef Aktarımları (CSV)</a>
+    <a class="btn btn-outline-primary" href="{{ url_for('main.export_budgets_csv') }}">Bütçeler (CSV)</a>
+    <a class="btn btn-outline-primary" href="{{ url_for('main.export_portfolio_csv') }}">Portföy Pozisyonları (CSV)</a>
+  </div>
+  <div class="alert alert-info mt-3 mb-0">
+    <strong>API İpucu:</strong> Otomatik raporlar için <code>/api/v1/summary</code> uç noktasını ve kişisel API anahtarınızı kullanabilirsiniz.
   </div>
 </div>
 {% endblock %}

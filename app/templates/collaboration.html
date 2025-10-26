@@ -1,0 +1,113 @@
+{% extends "base.html" %}
+{% block content %}
+<h2 class="fw-bold mb-4">Paylaşımlı Kullanım</h2>
+<div class="row g-4 mb-4">
+  <div class="col-lg-5">
+    <div class="card h-100">
+      <div class="card-header">Kullanıcıya Erişim Ver</div>
+      <div class="card-body">
+        <form method="POST">
+          <input type="hidden" name="action" value="invite">
+          <div class="mb-3">
+            <label class="form-label">Kullanıcı Adı</label>
+            <input type="text" name="username" class="form-control" placeholder="kullanici" required>
+          </div>
+          <div class="mb-3">
+            <label class="form-label">Rol</label>
+            <select name="role" class="form-select">
+              <option value="goruntule">Sadece Görüntüle</option>
+              <option value="duzenle">Düzenleme Yetkisi</option>
+            </select>
+          </div>
+          <div class="text-end">
+            <button class="btn btn-primary">Paylaş</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+  <div class="col-lg-7">
+    <div class="card h-100">
+      <div class="card-header">Paylaşım Durumu</div>
+      <div class="card-body">
+        <h6>Verdiğim Erişimler</h6>
+        <div class="table-responsive mb-4">
+          <table class="table table-sm align-middle">
+            <thead class="table-light">
+              <tr>
+                <th>Kullanıcı</th>
+                <th>Rol</th>
+                <th>Tarih</th>
+                <th class="text-end">İşlem</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for share in shares_out %}
+              <tr>
+                <td>{{ share.member.username }}</td>
+                <td>{{ share.role|capitalize }}</td>
+                <td>{{ share.created_at.strftime('%d.%m.%Y') }}</td>
+                <td class="text-end">
+                  <form method="POST" onsubmit="return confirm('Paylaşımı kaldırmak istediğinize emin misiniz?');">
+                    <input type="hidden" name="action" value="remove">
+                    <input type="hidden" name="share_id" value="{{ share.id }}">
+                    <button class="btn btn-sm btn-outline-danger">Kaldır</button>
+                  </form>
+                </td>
+              </tr>
+              {% else %}
+              <tr><td colspan="4" class="text-muted text-center">Henüz erişim vermediniz.</td></tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        <h6>Bana Açılan Erişimler</h6>
+        <ul class="list-group list-group-flush">
+          {% for share in shares_in %}
+          <li class="list-group-item d-flex justify-content-between align-items-center">
+            <span>{{ share.owner.username }} ({{ share.role|capitalize }})</span>
+            <a class="btn btn-sm btn-outline-primary" href="{{ url_for('main.paylasim', owner_id=share.owner_id) }}">Özeti Gör</a>
+          </li>
+          {% else %}
+          <li class="list-group-item text-muted">Henüz size paylaşılan hesap yok.</li>
+          {% endfor %}
+        </ul>
+      </div>
+    </div>
+  </div>
+</div>
+
+{% if owner_summary %}
+<div class="card">
+  <div class="card-header">Paylaşılan Kullanıcı Özeti</div>
+  <div class="card-body">
+    <div class="row text-center">
+      <div class="col-6 col-lg">
+        <h5 class="fw-bold">Gelir</h5>
+        <p>{{ owner_summary.income | round(2) }} {{ base_currency }}</p>
+      </div>
+      <div class="col-6 col-lg">
+        <h5 class="fw-bold">Gider</h5>
+        <p>{{ owner_summary.expense | round(2) }} {{ base_currency }}</p>
+      </div>
+      <div class="col-6 col-lg">
+        <h5 class="fw-bold">Bakiye</h5>
+        <p>{{ owner_summary.balance | round(2) }} {{ base_currency }}</p>
+      </div>
+      <div class="col-6 col-lg">
+        <h5 class="fw-bold">İşlem</h5>
+        <p>{{ owner_summary.transaction_count }}</p>
+      </div>
+      <div class="col-6 col-lg">
+        <h5 class="fw-bold">Hedef</h5>
+        <p>{{ owner_summary.goal_count }}</p>
+      </div>
+      <div class="col-6 col-lg">
+        <h5 class="fw-bold">Cüzdan</h5>
+        <p>{{ owner_summary.wallet_count }}</p>
+      </div>
+    </div>
+  </div>
+</div>
+{% endif %}
+{% endblock %}

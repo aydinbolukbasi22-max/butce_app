@@ -38,12 +38,7 @@ def create_app():
     app.config['SECRET_KEY'] = os.getenv('SECRET_KEY', 'super_secret_key')
     app.config['SQLALCHEMY_DATABASE_URI'] = 'sqlite:///bütçe.db'
     app.config['SQLALCHEMY_TRACK_MODIFICATIONS'] = False
-    app.config['URL_PREFIX'] = normalized_prefix
-    app.config.update(
-        APPLICATION_ROOT=(normalized_prefix or '/'),
-        SESSION_COOKIE_PATH=(normalized_prefix or '/'),
-        PREFERRED_URL_SCHEME='http',
-    )
+    app.config['ENABLE_PWA'] = os.getenv('ENABLE_PWA', '0') == '1'
 
     # Uzantıları başlat
     db.init_app(app)
@@ -61,6 +56,12 @@ def create_app():
     from app.auth import auth_bp
     app.register_blueprint(main)
     app.register_blueprint(auth_bp)
+
+    @app.context_processor
+    def inject_feature_flags():
+        return {
+            'enable_pwa': app.config.get('ENABLE_PWA', False),
+        }
 
     return app
 

@@ -1,6 +1,10 @@
 <!doctype html><html lang="tr"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Bütçe Takip</title>
+{% if enable_pwa %}
+<link rel="manifest" href="{{ url_for('static', filename='manifest.json') }}">
+<meta name="theme-color" content="#10b981">
+{% endif %}
 <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
 <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600&display=swap" rel="stylesheet">
 <style>
@@ -26,10 +30,19 @@ body{background:var(--bg);color:var(--txt);font-family:Poppins,sans-serif}
   <a href="{{ url_for('main.filtre') }}">🔍 Filtre</a>
   <a href="{{ url_for('main.grafikler') }}">📊 Grafikler</a>
   <a href="{{ url_for('main.yatirimlar') }}">📈 Yatırımlar</a>
+  <a href="{{ url_for('main.tekrarlayan') }}">♻️ Tekrarlayan İşlemler</a>
+  <a href="{{ url_for('main.butceler') }}">📏 Bütçe Limitleri</a>
   <a href="{{ url_for('main.cuzdanlar') }}">💼 Hesaplar</a>
   <a href="{{ url_for('main.transfer') }}">🔁 Transfer</a>
-  <a href="{{ url_for('main.rapor') }}">📤 Dışa Aktar</a>
-  <a href="{{ url_for('auth.logout') }}">🚪 Çıkış Yap</a>
+  <a href="{{ url_for('main.rapor') }}">📑 Raporlar &amp; Dışa Aktarım</a>
+  <a href="{{ url_for('main.ongoruler') }}">🧠 Öngörüler</a>
+  <a href="{{ url_for('main.entegrasyonlar') }}">🌐 Entegrasyonlar</a>
+  <a href="{{ url_for('main.paylasim') }}">👥 Paylaşım</a>
+  <a href="{{ url_for('main.bildirimler') }}">🔔 Bildirimler</a>
+  <a href="{{ url_for('main.guvenlik') }}">🛡️ Güvenlik</a>
+  <a href="{{ url_for('main.gelistirici') }}">🧩 Geliştirici</a>
+  <a href="{{ url_for('main.ayarlar') }}">⚙️ Ayarlar</a>
+  <a href="/auth/logout">🚪 Çıkış Yap</a>
 
 </div>
 <div class="content">
@@ -47,4 +60,27 @@ function toggleTheme(){
 }
 </script>
 <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+{% if enable_pwa %}
+<script>
+if ('serviceWorker' in navigator){
+  window.addEventListener('load', function(){
+    navigator.serviceWorker.register('{{ url_for('static', filename='service-worker.js') }}').catch(function(err){
+      console.error('Service worker kaydı başarısız:', err);
+    });
+  });
+}
+</script>
+{% else %}
+<script>
+if ('serviceWorker' in navigator){
+  navigator.serviceWorker.getRegistrations().then(function(registrations){
+    registrations.forEach(function(reg){
+      reg.unregister();
+    });
+  }).catch(function(err){
+    console.warn('Service worker temizleme hatası:', err);
+  });
+}
+</script>
+{% endif %}
 </body></html>
